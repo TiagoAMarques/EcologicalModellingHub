@@ -1,0 +1,1212 @@
+---
+title: "Model selection and validation"
+subtitle: "Learning from linear models without fooling ourselves"
+author: "Ecological Modelling"
+date: today
+date-format: "D MMMM YYYY"
+format:
+  revealjs:
+    theme: [default, model-selection.scss]
+    slide-number: c/t
+    progress: true
+    embed-resources: true
+    code-overflow: wrap
+    html-math-method: mathml
+    transition: fade
+    width: 1600
+    height: 900
+execute:
+  echo: true
+  warning: false
+  message: false
+  freeze: auto
+editor: source
+---
+
+```{r}
+#| label: setup
+#| include: false
+options(width = 80, scipen = 3)
+par(las = 1, bty = "l", mar = c(4.2, 4.4, 1.2, 0.7),
+    col = "#17324D", col.axis = "#17324D", col.lab = "#17324D")
+
+birds <- read.csv("forest_birds_loyn.csv")
+grazing_levels <- c("light", "less than average", "average",
+                    "moderately heavy", "heavy")
+birds$grazing.intensity <- factor(birds$grazing.intensity,
+                                  levels = grazing_levels)
+birds$log_area <- log(birds$patch.area)
+
+candidates <- read.csv("candidate_conservation_sites_500.csv")
+candidates$grazing.intensity <- factor(candidates$grazing.intensity,
+                                       levels = grazing_levels)
+candidates$log_area <- log(candidates$patch.area)
+
+rmse <- function(observed, predicted) sqrt(mean((observed - predicted)^2))
+mae  <- function(observed, predicted) mean(abs(observed - predicted))
+
+aicc <- function(model) {
+  n <- nobs(model)
+  k <- attr(logLik(model), "df")
+  AIC(model) + (2 * k * (k + 1)) / (n - k - 1)
+}
+
+loocv_rmse <- function(formula, data) {
+  n <- nrow(data)
+  predictions <- numeric(n)
+  for (i in seq_len(n)) {
+    fit_i <- lm(formula, data = data[-i, , drop = FALSE])
+    predictions[i] <- predict(fit_i, newdata = data[i, , drop = FALSE])
+  }
+  rmse(data$abundance, predictions)
+}
+```
+
+# Before the modelling
+
+## Learning goals
+
+By the end, you should be able to:
+
+- distinguish **explanation**, **inference**, and **prediction**;
+- compare p-values, stepwise selection, AIC, and validation error;
+- examine residuals, leverage, and influence;
+- report model uncertainty rather than hide it.
+
+::: {.callout-note}
+Today we stay inside the linear model. The same questions return later for GLMs and GAMs.
+:::
+
+## The forest-bird data
+
+```{r}
+#| echo: false
+#| fig-width: 11
+#| fig-height: 5.1
+#| out-width: "84%"
+cols <- c("#0B7285", "#E07A2D", "#6A4C93", "#2A9D8F", "#C44536")
+plot(abundance ~ log_area, data = birds,
+     pch = 19, col = cols[birds$grazing.intensity],
+     xlab = "log(patch area in ha)", ylab = "Forest-bird abundance")
+legend("topleft", legend = levels(birds$grazing.intensity), col = cols,
+       pch = 19, bty = "n", cex = 0.82)
+```
+
+56 forest remnants in southeastern Victoria, Australia. Abundance varies with patch size, but grazing and other landscape variables may also matter.
+
+## One dataset, several questions
+
+| Goal | Question | Useful evidence |
+|---|---|---|
+| Description | What patterns occur in these 56 patches? | fitted values, residual variation |
+| Inference | Which associations are compatible with the data? | estimates, intervals, planned tests |
+| Prediction | How well will the model predict another patch? | held-out prediction error |
+
+::: {.fragment .callout-important}
+A “best model” only makes sense after we define **best for what**.
+:::
+
+## A model is an ecological claim
+
+For patch *i*:
+
+::: {.model-equation}
+<i>Y</i><sub>i</sub> = β<sub>0</sub> + β<sub>1</sub> log(<i>A</i><sub>i</sub>) + β<sub>2</sub><i>G</i><sub>i</sub> + ε<sub>i</sub>
+
+ε<sub>i</sub> ∼ Normal(0, σ<sup>2</sup>)
+:::
+
+- *Y*<sub>i</sub>: average observed bird abundance
+- *A*<sub>i</sub>: patch area
+- *G*<sub>i</sub>: grazing category, represented by indicator variables
+- β<sub>1</sub>: expected difference per one-unit increase in log area, conditional on grazing
+
+The formula states which ecological differences we regard as systematic and which we place in the residuals.
+
+In other words, what we can explain and what remains unexplained.
+
+## Model selection cannot salvage a bad design
+
+- Biased sampling does not become representative after variable selection.
+- An association is not causal irrespective of the observed statistical significance.
+- Missing ecological processes remain missing (and potentially are a source of confounding)
+- A flexible search can fit noise (overfit), and this can be an issue at both large and small sample sizes.
+
+::: {.discussion}
+**Discuss:** Which important drivers of bird abundance are absent from these data?
+:::
+
+# Before selecting a model
+
+## A possible sensible workflow
+
+1. State the scientific question and intended use for the model
+2. Draw the causal or ecological structure.
+3. Explore the data and choose representations (transform variables, factors or numbers, [fixed versus random effects](#optional-note-why-random-effects)).
+4. Define a small candidate set of models anchored in ecological grounds
+5. Compare models using criteria aligned with the goal.
+6. Check assumptions and sensitivity.
+7. Validate predictions and communicate uncertainty.
+
+* Selection begins before any model is fitted.
+
+* Avoid measuring everything you can and then some, and then blindly rely on model selection for choosing what are the relevant predictors: that is a recipe for disaster. 
+
+## Data representation changes the question {#data-representation-main}
+
+```{r}
+#| echo: false
+#| fig-width: 11
+#| fig-height: 5.0
+#| out-width: "88%"
+par(mfrow = c(1, 2), mar = c(4, 4.2, 1.2, 0.5))
+plot(abundance ~ patch.area, data = birds, pch = 19, col = "#0B7285",
+     xlab = "Patch area (ha)", ylab = "Abundance")
+abline(lm(abundance ~ patch.area, data = birds), col = "#C44536", lwd = 3)
+plot(abundance ~ log_area, data = birds, pch = 19, col = "#0B7285",
+     xlab = "log(patch area in ha)", ylab = "Abundance")
+abline(lm(abundance ~ log_area, data = birds), col = "#C44536", lwd = 3)
+par(mfrow = c(1, 1))
+```
+
+Raw area assumes the same expected change for an extra hectare everywhere. Log area represents diminishing returns.
+
+## Representing grazing intensity
+
+::: {.columns}
+::: {.column width="47%"}
+**As a factor**
+
+```{r}
+m_grazing_factor <- lm(
+  abundance ~ log_area + grazing.intensity,
+  data = birds
+)
+```
+
+- estimates a separate contrast for each category;
+- makes no equal-spacing or linear-trend assumption;
+- uses four grazing coefficients for five levels.
+:::
+
+::: {.column width="53%"}
+**As a numeric score**
+
+```{r}
+birds$grazing_score <- as.numeric(
+  birds$grazing.intensity
+)
+m_grazing_numeric <- lm(
+  abundance ~ log_area + grazing_score,
+  data = birds
+)
+```
+
+- uses one coefficient for grazing;
+- assumes equal distances between adjacent categories;
+- assumes one constant linear change from light to heavy.
+:::
+:::
+
+::: {.small-note}
+These labels are ordered, but “light” to “less than average” need not represent
+the same ecological change as “moderately heavy” to “heavy”. Factor coding is
+safer unless the numeric scoring has a scientific justification. Numeric coding
+is more parsimonious, but parsimony does not make its spacing assumption true.
+:::
+
+## Redundancy and collinearity
+
+```{r}
+cor(birds$year.of.isolation, birds$yrs.isolation)
+```
+
+These variables encode the same event in opposite directions. Including both makes their separate effects unidentifiable.
+
+For less extreme collinearity, one can look at:
+
+* correlations between pairs of variables
+* variance inflation factor (VIF) of variables
+
+```{r}
+predictor_model <- lm(log_area ~ dist.nearest + dist.larger +
+                        altitude + yrs.isolation, data = birds)
+1 / (1 - summary(predictor_model)$r.squared)  # VIF for log_area
+```
+
+The decision of excluding a variable a priori based on correlation or VIF must be grounded on ecological reasoning, and it is an ecological claim, not a statistical decision.
+
+Intuitively, if a covariate was completely predicted by the others, then it would have nothing to contribute to the model. 
+
+::: {.small-note}
+The auxiliary VIF-related model asks how well the other predictors explain `log_area`. Its
+R<sup>2</sup> is converted to VIF = 1/(1 − R<sup>2</sup>): VIF = 1 means no linear
+redundancy, while larger values indicate greater coefficient variance and less
+precise estimates. The standard error is inflated by √VIF.
+VIF measures collinearity, not how well `log_area` predicts bird abundance or
+which variable is ecologically meaningful.
+
+[Optional slides at the end: ordinary R² versus adjusted R²](#optional-note-r-squared-and-adjusted-r-squared). The VIF formula specifically uses ordinary, unadjusted R².
+:::
+
+## Candidate models before results
+
+```{r}
+m0 <- lm(abundance ~ 1, data = birds)
+m_area <- lm(abundance ~ log_area, data = birds)
+m_graze <- lm(abundance ~ grazing.intensity, data = birds)
+m_iso <- lm(abundance ~ dist.nearest + dist.larger + yrs.isolation,
+            data = birds)
+m_add <- lm(abundance ~ log_area + grazing.intensity, data = birds)
+m_int <- lm(abundance ~ log_area * grazing.intensity, data = birds)
+```
+
+Each model represents an ecological hypothesis: 
+
+1. baseline, abundance depends on none of the available variables
+2. habitat amount, 
+3. disturbance, 
+4. isolation, 
+5. additive effects, or 
+6. different effect of area depending on grazing level.
+
+# Selection using hypothesis tests
+
+## Coefficient p-values
+
+```{r}
+coefficient_table <- coef(summary(m_add))
+knitr::kable(
+  coefficient_table,
+  digits = 3,
+  col.names = c("Estimate", "Std. error", "t value", "p-value")
+)
+```
+
+For each coefficient, the t-test asks whether that coefficient equals zero **conditional on every other term and the chosen coding**.
+
+- The grazing coefficients compare categories with “light”.
+- A non-significant contrast does not prove equivalence (failure to reject in NOT accept!)
+- Individual factor contrasts do not test the factor as a whole.
+
+## Tests for whole terms
+
+```{r}
+term_tests <- as.data.frame(drop1(m_add, test = "F"))
+term_tests$Term <- rownames(term_tests)
+rownames(term_tests) <- NULL
+knitr::kable(term_tests[, c("Term", setdiff(names(term_tests), "Term"))],
+             digits = 3)
+```
+
+`drop1()` compares the full model with models that remove one eligible term. It respects the multiple degrees of freedom used by grazing.
+
+```{r}
+nested_test <- as.data.frame(anova(m_area, m_add))
+nested_test$Model <- c("Area", "Area + grazing")
+knitr::kable(nested_test[, c("Model", setdiff(names(nested_test), "Model"))],
+             digits = 3)
+```
+
+Nested-model tests ask whether the additional terms reduce residual variation enough to justify their complexity under the linear-model assumptions.
+
+
+::: {.small-note}
+Here, on both cases, we reject the null hypothesis (both models are equivalent) for the usual significance levels.
+:::
+
+## Hierarchy matters
+
+```{r}
+hierarchy_tests <- as.data.frame(drop1(m_int, test = "F"))
+hierarchy_tests$Term <- rownames(hierarchy_tests)
+rownames(hierarchy_tests) <- NULL
+knitr::kable(hierarchy_tests[, c("Term", setdiff(names(hierarchy_tests), "Term"))],
+             digits = 3)
+```
+
+If a model contains `log_area:grazing.intensity`, retain both main effects even when one main-effect p-value is large.
+
+Why? In an interaction model, the “main effect” of log area is its slope in the reference grazing category. Removing it changes the meaning and imposes a zero slope for that category.
+
+::: {.callout-note}
+Model hierarchy protects interpretation. It is not a claim that every retained coefficient is important.
+:::
+
+::: {.small-note}
+Here we do not reject the null hypothesis (both models are equivalent) for the usual significance levels. That means we might drop the interaction term and keep the additive model
+:::
+
+## Limits of p-value selection
+
+- Results depend on which other terms enter the model.
+- Repeated testing inflates false-positive risk.
+- A threshold creates an artificial cliff at 0.05.
+- Search makes the final p-values and confidence intervals too optimistic.
+- Large p-values can reflect low precision/power, not absence of association.
+- p-values (aka statistical significance) are unrelated to ecological relevance
+
+Use planned tests for planned scientific questions. Report estimates and intervals alongside them.
+
+# Information-theoretic selection
+
+## AIC balances fit and complexity {.smaller}
+
+
+$$ AIC = -2\log L(\hat\theta) + 2K $$
+
+
+- The first term rewards fit to the observed data ($L(\hat\theta)$ is the likelihood!).
+- The second penalizes the number of estimated parameters (K).
+- Only differences among models fitted to the same response data are meaningful.
+- Lower AIC estimates lower expected information loss.
+
+* AIC does not test a null hypothesis and does not validate the winning model.
+
+* AIC just finds the most parsimonious model in a set.
+
+## Candidate-model comparison
+
+```{r}
+#| echo: false
+candidate_models <- list(Null = m0, Area = m_area, Grazing = m_graze,
+                         Isolation = m_iso, Additive = m_add,
+                         Interaction = m_int)
+
+tab <- data.frame(
+  Model = names(candidate_models),
+  K = sapply(candidate_models, function(x) attr(logLik(x), "df")),
+  AIC = sapply(candidate_models, AIC),
+  AICc = sapply(candidate_models, aicc),
+  Adj_R2 = sapply(candidate_models,
+                  function(x) summary(x)$adj.r.squared)
+)
+tab$Delta_AICc <- tab$AICc - min(tab$AICc)
+tab$Weight <- exp(-0.5 * tab$Delta_AICc) /
+  sum(exp(-0.5 * tab$Delta_AICc))
+tab <- tab[order(tab$AICc), ]
+knitr::kable(tab, digits = c(0, 0, 1, 1, 3, 1, 3), align = "lrrrrrr")
+```
+
+* AICc adds a small-sample correction. 
+
+* The interaction pays heavily for its extra parameters given the small sample size (you would select a different model using AIC vs AICc)
+
+## Reading an AIC table
+
+$$ \Delta AIC_i = \mathrm{AICc}_i - \min(\mathrm{AICc})\ $$
+
+- $\Delta AIC_i=0$: best approximation in the candidate set.
+- Small differences indicate competing models, not a decisive winner.
+- Weights summarize relative support within this exact set.
+- A high weight does not mean a good model. It means a strong model in the set. It could still be a useless model. 
+
+::: {.discussion}
+**Pair task:** Does the table support one model, or a group of plausible models? Which ecological conclusion remains stable?
+:::
+
+## AIC is not proportional to adjusted R-squared
+
+Adjusted $R^2$ asks how much in-sample variance the model explains, with a complexity adjustment.
+
+AIC estimates relative out-of-sample information loss from the likelihood.
+
+```{r}
+rank_comparison <- tab
+rank_comparison$AICc_rank <- rank(rank_comparison$AICc,
+                                  ties.method = "min")
+rank_comparison$Adjusted_R2_rank <- rank(-rank_comparison$Adj_R2,
+                                         ties.method = "min")
+
+knitr::kable(rank_comparison[, c("Model", "AICc", "Delta_AICc", "AICc_rank",
+                                  "Adj_R2", "Adjusted_R2_rank")],
+             digits = c(0, 1, 1, 0, 3, 0),
+             col.names = c("Model", "AICc", "Delta AICc", "AICc rank",
+                           "Adjusted R-squared", "R-squared rank"),
+             row.names = FALSE)
+```
+
+They can rank models differently. Choose the criterion from the modelling goal, not from which result looks most interesting.
+
+## Model averaging
+
+When several models have support, predictions (of whatever we are interested in, $\hat y(x)$) can be averaged:
+
+$$ \hat y(x) = \sum_m w_m\hat y_m(x) $$
+
+
+This represents model-selection uncertainty across $m$ possible models, but it does not correct downstream issiues, like
+
+- omitted predictors;
+- biased samples;
+- unsuitable error assumptions;
+- implausible candidate models.
+
+Model-averaged coefficients require care because a coefficient may not have the same meaning across models.
+
+
+::: {.small-note}
+**Weighting tips.** Each w<sub>m</sub> is the influence assigned to model *m*;
+weights are usually non-negative and sum to 1. Here they can be **AICc weights**,
+calculated from exp(−ΔAICc/2), so better-supported models contribute more.
+Other choices include equal weights, Bayesian posterior model probabilities, or
+weights chosen by cross-validation/stacking for prediction. **Inverse-variance
+weights** suit estimates of the same quantity with comparable uncertainty, but
+are not automatically valid for predictions from structurally different models.
+:::
+
+# Stepwise selection
+
+## Automated search using AIC
+
+```{r}
+m_global <- lm(abundance ~ log_area + grazing.intensity +
+                 dist.nearest + dist.larger + altitude + yrs.isolation,
+               data = birds)
+
+step_model <- step(m_global, direction = "both", trace = 0)
+formula(step_model)
+AIC(step_model)
+```
+
+- Base R's `step()` searches using AIC. Its penalty can be changed; see `?step`.
+- It does not identify a true model. A true model may not even exist in the candidate set.
+- It does not show that the selected model is adequate.
+- It finds the best model visited by the search under the specified criterion.
+
+## Why stepwise results can be unstable
+
+Stepwise selection responds to small differences in AIC. A few unusual or
+high-leverage patches can therefore alter the search path.
+
+Small changes in the sample can change:
+
+- which variable enters first;
+- which correlated variable is retained;
+- the reported coefficient sizes;
+- the apparent significance of retained terms.
+
+Two samples from the same ecological population need not produce the same
+selected formula. A single final model hides this sampling sensitivity.
+
+::: {.callout-note}
+Stability asks whether the selection procedure reaches similar conclusions when
+the observed sample changes slightly.
+:::
+
+## Bootstrap check of selection stability {.smaller}
+
+The bootstrap repeats the complete selection procedure:
+
+1. Draw 56 rows **with replacement** from the 56 observed patches.
+2. Fit the same global model to this resampled dataset.
+3. Apply the same stepwise AIC search.
+4. Record which terms survive, then repeat B (here 200) times.
+
+```{r}
+#| echo: false
+set.seed(2026)
+B <- 200
+boot_terms <- replicate(B, {
+  d <- birds[sample(seq_len(nrow(birds)), replace = TRUE), ]
+  fit <- lm(abundance ~ log_area + grazing.intensity + dist.nearest +
+              dist.larger + altitude + yrs.isolation, data = d)
+  chosen <- step(fit, trace = 0)
+  attr(terms(chosen), "term.labels")
+}, simplify = FALSE)
+
+candidate_terms <- attr(terms(m_global), "term.labels")
+selection_frequency <- data.frame(
+  Term = candidate_terms,
+  Selected = sapply(candidate_terms, function(x)
+    mean(sapply(boot_terms, function(z) x %in% z)))
+)
+```
+
+```{r}
+#| eval: false
+B <- 200
+replicate(B, {
+  d <- birds[sample(nrow(birds), replace = TRUE), ]
+  global <- update(m_global, data = d)
+  selected <- step(global, trace = 0)
+  attr(terms(selected), "term.labels")
+})
+```
+
+## Bootstrap selection frequencies
+
+```{r}
+#| echo: false
+knitr::kable(selection_frequency, digits = 2, row.names = FALSE)
+```
+
+The `Selected` column is the proportion of the 200 bootstrap samples in which
+stepwise AIC retained each term.
+
+- Frequently retained terms are more stable under resampling.
+- A frequency of 0.80 means selection in 80% of the resampled datasets.
+- It is not the probability that a variable is “true”.
+- This bootstrap does not test prediction in a new ecological population.
+
+## When stepwise search may help
+
+- exploratory screening with many clearly defined candidate predictors;
+- generating hypotheses for new data;
+- simplifying a deliberately over-complete predictive baseline;
+- sensitivity analysis alongside a hypothesis-led candidate set.
+
+Always report the starting model, search direction, criterion, and the fact that selection occurred.
+
+# Prediction and validation
+
+## Linear-model assumptions
+
+| Assumption | Statistical meaning | Main check |
+|---|---|---|
+| Appropriate mean structure | Expected abundance follows the specified linear and additive form | residuals versus fitted |
+| Constant residual variance | Residual spread is similar across fitted values | residuals versus fitted; scale-location |
+| Approximately normal errors | Conditional errors are approximately Gaussian | normal Q-Q plot |
+| Independent errors | One residual gives no information about another | sampling design; spatial or temporal checks |
+| No exact predictor redundancy | Coefficients can be estimated separately | model matrix; correlations; VIF |
+
+::: {.small-note}
+These assumptions concern the errors **conditional on the predictors**, not the
+raw response variable. Leverage and influence are not assumptions, but they show
+whether a few observations dominate the fitted model. Normality matters mainly
+for small-sample tests and intervals; unbiased coefficient estimation does not
+require perfectly normal errors.
+:::
+
+## Diagnostics for the selected model
+
+Selected model: `abundance ~ log_area + grazing.intensity`
+
+```{r}
+#| echo: true
+#| fig-width: 10
+#| fig-height: 5.6
+#| out-width: "82%"
+m_add <- lm(abundance ~ log_area + grazing.intensity, data = birds)
+par(mfrow = c(2, 2), mar = c(4, 4, 2, 1))
+plot(m_add)
+```
+
+These are the four standard diagnostic panels returned by `plot()` for an `lm` object. The following slides examine each panel separately.
+
+## Residuals versus fitted values
+
+```{r}
+#| echo: false
+#| fig-width: 10
+#| fig-height: 5.3
+#| out-width: "82%"
+par(mfrow = c(1, 1))
+plot(fitted(m_add), resid(m_add), pch = 19, col = "#0B7285",
+     xlab = "Fitted abundance", ylab = "Residual")
+abline(h = 0, col = "#C44536", lwd = 2)
+lines(lowess(fitted(m_add), resid(m_add)), col = "#E07A2D", lwd = 3)
+```
+
+We seek a roughly horizontal cloud around zero. The smooth line helps reveal nonlinearity, but small samples also produce accidental wiggles.
+
+## Normal Q-Q plot
+
+```{r}
+#| echo: false
+#| fig-width: 8
+#| fig-height: 5.3
+#| out-width: "68%"
+qqnorm(rstandard(m_add), pch = 19, col = "#0B7285",
+       ylab = "Standardized residuals")
+qqline(rstandard(m_add), col = "#C44536", lwd = 3)
+```
+
+Normality mainly supports small-sample t-tests, F-tests, and intervals. Mild deviations rarely justify abandoning a model. Strong tail departures can make those uncertainty statements unreliable.
+
+## Scale-location plot
+
+```{r}
+#| echo: false
+#| fig-width: 9
+#| fig-height: 5.1
+#| out-width: "72%"
+plot(fitted(m_add), sqrt(abs(rstandard(m_add))), pch = 19, col = "#0B7285",
+     xlab = "Fitted abundance", ylab = expression(sqrt("|standardized residual|")))
+lines(lowess(fitted(m_add), sqrt(abs(rstandard(m_add)))),
+      col = "#E07A2D", lwd = 3)
+```
+
+A systematic increase suggests heteroscedasticity. Consequences include inefficient estimates and unreliable standard errors.
+
+## Residuals versus leverage
+
+```{r}
+#| echo: false
+#| fig-width: 9
+#| fig-height: 5.2
+#| out-width: "74%"
+plot(m_add, which = 5, pch = 19, col = "#0B7285")
+```
+
+This standard fourth panel combines standardized residuals with leverage. Cook's-distance contours identify observations whose unusual predictor values and residual size may strongly affect the fitted model.
+
+Points beyond a contour deserve investigation; never delete data without strong ecological justification;  be explicit about any data deletions and investigate sensitivity to those deletions (do models with and without the deleted data agree?)
+
+## Leverage and influence
+
+- **Leverage**: unusual predictor values.
+- **Residual size**: outcome far from its fitted value.
+- **Influence**: how much the fitted model changes when an observation is removed.
+
+```{r}
+influence_table <- data.frame(
+  row = seq_len(nrow(birds)),
+  leverage = hatvalues(m_add),
+  cooks_d = cooks.distance(m_add),
+  studentized_residual = rstudent(m_add))
+largest_influence <- influence_table[order(influence_table$cooks_d, decreasing = TRUE),][1:5, ]
+knitr::kable(largest_influence, digits = 3, row.names = FALSE)
+```
+
+* No data should be deleted without a strong ecological justification
+
+* Explicitly report data deletion, and evaluate model sensitivity to the deletions (are the results the same with and without the data?)
+
+## Cook's distance
+
+```{r}
+#| echo: false
+#| fig-width: 10
+#| fig-height: 5.0
+#| out-width: "80%"
+cd <- cooks.distance(m_add)
+plot(cd, type = "h", lwd = 3, col = "#0B7285",
+     xlab = "Patch (row number)", ylab = "Cook's distance",
+     ylim = c(0, max(cd) * 1.22))
+points(cd, pch = 19, col = "#0B7285")
+abline(h = 4 / nrow(birds), col = "#C44536", lty = 2, lwd = 2)
+labels <- order(cd, decreasing = TRUE)[1:3]
+text(labels, cd[labels], labels = labels, pos = 3, offset = 0.45,
+     col = "#C44536")
+```
+
+Ask whether flagged patches reflect data errors, rare but valid habitats, or a missing process.
+
+## Sensitivity analysis
+
+```{r}
+most_influential <- which.max(cooks.distance(m_add))
+m_sensitivity <- update(m_add, data = birds[-most_influential, ])
+
+sensitivity_coefficients <- rbind(
+  all_patches = coef(m_add),
+  omit_one_flagged_patch = coef(m_sensitivity)
+)
+sensitivity_table <- data.frame(
+  Term = colnames(sensitivity_coefficients),
+  All_patches = sensitivity_coefficients["all_patches", ],
+  Omit_flagged_patch = sensitivity_coefficients["omit_one_flagged_patch", ],
+  row.names = NULL
+)
+knitr::kable(sensitivity_table, digits = 2, row.names = FALSE)
+```
+
+Do conclusions depend on one patch? Report both fits when the answer matters. Removing a point only because it weakens a preferred result invalidates inference.
+
+## Independence needs design information
+
+Residual plots alone cannot establish independence. That is usually something you know given your data collection / design. 
+
+Ask:
+
+- Were patches sampled near one another?
+- Were multiple measurements averaged within patch?
+- Did observers or dates create clusters?
+- Could spatial autocorrelation remain after predictors?
+
+Independence violations often require different data, not necessarily model changes. 
+
+These could require a different sampling design or model structure. 
+
+## From the fitted sample to the population
+
+Until this point, the diagnostics have asked how the selected model agrees with
+the **56 observed patches**:
+
+- Do residuals reveal missing structure or non-constant variance?
+- Are a few observations exerting disproportionate influence?
+- Are the assumptions adequate for estimation and inference in this dataset?
+
+The next question concerns the **target population**: how well will the fitted
+model predict abundance for patches that were not used to estimate it?
+
+::: {.small-note}
+In-sample diagnostics assess model–data agreement. Out-of-sample validation
+assesses transfer to new observations. Neither can establish generality beyond
+the population represented by the sampling design.
+:::
+
+## In-sample fit is optimistic
+
+```{r}
+in_sample_error <- data.frame(
+  Model = c("Area", "Additive", "Interaction"),
+  In_sample_RMSE = c(rmse(birds$abundance, fitted(m_area)),
+                     rmse(birds$abundance, fitted(m_add)),
+                     rmse(birds$abundance, fitted(m_int)))
+)
+knitr::kable(in_sample_error, digits = 2, row.names = FALSE)
+```
+
+Adding parameters cannot increase the in-sample residual sum of squares. In-sample error therefore rewards flexibility, even when that flexibility fits noise.
+
+Validation estimates performance on observations not used to fit the model.
+
+::: {.small-note}
+**RMSE tip.** This deck defines `rmse()` in the setup chunk as
+`sqrt(mean((observed - predicted)^2))`; it is not loaded from a package. RMSE
+summarizes prediction-error magnitude in the response's original units, with
+large errors receiving extra weight because errors are squared. It is commonly
+used to compare predictions for the same outcome and validation dataset: lower
+is better. In-sample RMSE is optimistic, so validation or cross-validation RMSE
+is more informative about prediction beyond the fitted sample.
+
+*Two optional slides at the end compare RMSE with the residual standard error.*
+:::
+
+## One estimation-validation split is noisy
+
+```{r}
+set.seed(13)
+estimation_id <- sample(seq_len(nrow(birds)), size = 0.75 * nrow(birds))
+estimation_data <- birds[estimation_id, ]
+validation_data <- birds[-estimation_id, ]
+
+fit_split <- lm(abundance ~ log_area + grazing.intensity,
+                data = estimation_data)
+pred_split <- predict(fit_split, newdata = validation_data)
+split_metrics <- data.frame(
+  Metric = c("RMSE", "MAE"),
+  Value = c(rmse(validation_data$abundance, pred_split),
+            mae(validation_data$abundance, pred_split))
+)
+knitr::kable(split_metrics, digits = 2, row.names = FALSE)
+```
+
+::: {.small-note}
+**MAE tip.** This deck defines `mae()` in the setup chunk as
+`mean(abs(observed - predicted))`; it is not loaded from a package. Mean
+absolute error is the average magnitude of the prediction errors, expressed in
+the response's original units. Lower values indicate more accurate predictions
+when models use the same outcome and validation observations. Unlike RMSE, MAE
+does not square the errors, so a few large misses have less influence.
+:::
+
+With 56 patches, a single split discards much information and depends strongly on the random partition.
+
+## LOOCV and model complexity
+
+```{r}
+cv <- data.frame(
+  Model = c("Area", "Additive", "Interaction"),
+  In_sample_RMSE = c(
+    rmse(birds$abundance, fitted(m_area)),
+    rmse(birds$abundance, fitted(m_add)),
+    rmse(birds$abundance, fitted(m_int))
+  ),
+  LOOCV_RMSE = c(
+    loocv_rmse(abundance ~ log_area, birds),
+    loocv_rmse(abundance ~ log_area + grazing.intensity, birds),
+    loocv_rmse(abundance ~ log_area * grazing.intensity, birds)
+  )
+)
+knitr::kable(cv, digits = 2, row.names = FALSE)
+```
+
+**In-sample RMSE must decrease** as terms are added to these nested models.
+**LOOCV RMSE need not decrease**, because each prediction comes from a model
+estimated without the patch being predicted.
+
+::: {.small-note}
+Here, adding grazing reduces LOOCV RMSE from 7.46 to 6.19, a meaningful gain.
+The interaction reduces it only from 6.19 to 5.98. Without uncertainty for that
+difference, LOOCV gives little evidence that the interaction predicts better
+enough to justify its additional complexity. The additive and interaction
+models should be regarded as predictively similar.
+:::
+
+## Validation must match the target population
+
+Random folds assume observations can be exchanged.
+
+Ecological data often have structure:
+
+- spatial clusters;
+- repeated visits to the same site;
+- years with shared weather;
+- populations or regions with different environments.
+
+Keep dependent observations in the same fold. To predict a new region, leave whole regions out. Random cross-validation can otherwise look reassuring while measuring the wrong task.
+
+## What should we measure?
+
+| Metric | Interpretation | Caution |
+|---|---|---|
+| RMSE | typical error, with extra weight on large misses | sensitive to extreme residuals |
+| MAE | average absolute miss | less tied to Gaussian likelihood |
+| $R^2$ | relative reduction in squared error | says little about calibration alone |
+| Interval coverage | fraction captured by prediction intervals | needs enough validation cases |
+
+Report units. An RMSE of 5.8 means roughly 5.8 abundance units, not “5.8% accuracy”.
+
+## Prediction checks
+
+```{r}
+new_patch <- data.frame(
+  log_area = log(c(1, 10, 100)),
+  grazing.intensity = factor(rep("light", 3), levels = grazing_levels))
+prediction_check <- cbind(
+  patch_area = exp(new_patch$log_area),
+  predict(m_add, newdata = new_patch, interval = "prediction"))
+knitr::kable(prediction_check, digits = 2, row.names = FALSE)
+```
+
+Check whether predictions:
+
+- stay within plausible ecological bounds;
+- rely on predictor values represented in the data used to fit the model;
+- have intervals wide enough for the decision;
+- apply to the target population.
+
+Linear models can predict negative abundance. In the  example, this
+occurs for some candidate sites under the interaction model, but not under the
+additive model. These flag a mismatch between the response scale and
+model structure and motivate later consideration of GLMs or GAMs.
+
+## Observed and candidate-site abundances
+
+```{r}
+#| echo: false
+#| fig-width: 10
+#| fig-height: 5.5
+#| out-width: "82%"
+candidate_fitted <- predict(m_add, newdata = candidates)
+common_range <- range(c(birds$abundance, candidate_fitted))
+common_breaks <- seq(floor(common_range[1]), ceiling(common_range[2]),
+                     length.out = 18)
+
+par(mfrow = c(2, 1), mar = c(3.2, 4.2, 2.2, 0.8))
+hist(birds$abundance, breaks = common_breaks, probability = TRUE,
+     col = adjustcolor("#0B7285", alpha.f = 0.75), border = "white",
+     xlim = common_range, main = "Observed abundance in 56 sampled patches",
+     xlab = "Abundance", ylab = "Density")
+abline(v = 0, lty = 2, col = "#C44536")
+rug(birds$abundance, col = "#0B7285")
+
+hist(candidate_fitted, breaks = common_breaks, probability = TRUE,
+     col = adjustcolor("#E07A2D", alpha.f = 0.75), border = "white",
+     xlim = common_range,
+     main = "Predicted mean abundance in 500 candidate sites",
+     xlab = "Abundance", ylab = "Density")
+abline(v = 0, lty = 2, col = "#C44536")
+rug(candidate_fitted, col = "#E07A2D")
+par(mfrow = c(1, 1))
+```
+
+::: {.small-note}
+The upper panel contains observed responses, including residual variation. The
+lower panel contains fitted **mean** abundances from the additive model, not new
+observations. Predicted means are therefore expected to vary less. The common
+horizontal scale reveals implausible values, extrapolation and differences in
+the ranges represented by the sampled and candidate patches.
+:::
+
+## Interaction-model predictions
+
+```{r}
+#| echo: false
+#| fig-width: 10
+#| fig-height: 5.2
+#| out-width: "80%"
+interaction_fitted <- predict(m_int, newdata = candidates)
+interaction_breaks <- seq(floor(min(interaction_fitted)) - 1,
+                          ceiling(max(interaction_fitted)) + 1,
+                          length.out = 20)
+interaction_hist <- hist(interaction_fitted, breaks = interaction_breaks,
+                         probability = TRUE, plot = FALSE)
+bar_colours <- ifelse(interaction_hist$mids < 0,
+                      adjustcolor("#C44536", alpha.f = 0.85),
+                      adjustcolor("#6A4C93", alpha.f = 0.75))
+
+plot(interaction_hist, freq = FALSE, col = bar_colours, border = "white",
+     main = "Predicted mean abundance in 500 candidate sites",
+     xlab = "Predicted abundance from the interaction model",
+     ylab = "Density")
+abline(v = 0, col = "#C44536", lty = 2, lwd = 3)
+rug(interaction_fitted[interaction_fitted >= 0], col = "#6A4C93")
+rug(interaction_fitted[interaction_fitted < 0], col = "#C44536", lwd = 2)
+legend("topright",
+       legend = c("Non-negative prediction", "Negative prediction", "Zero"),
+       fill = c(adjustcolor("#6A4C93", alpha.f = 0.75),
+                adjustcolor("#C44536", alpha.f = 0.85), NA),
+       border = c("white", "white", NA),
+       lty = c(NA, NA, 2), col = c(NA, NA, "#C44536"), bty = "n")
+```
+
+The interaction model predicts negative mean abundance for
+`r sum(interaction_fitted < 0)` of the 500 sites; the minimum is
+`r round(min(interaction_fitted), 2)`. The additive model produced no negative
+fitted means for these sites.
+
+::: {.small-note}
+A Gaussian linear model places no lower bound on its fitted values. Negative
+predictions flag a mismatch between the response scale and model structure,
+especially when extrapolating across combinations of patch area and grazing.
+They motivate later consideration of models designed for non-negative responses.
+:::
+
+# Bringing selection and validation together
+
+## Evidence can disagree
+
+| Evidence | What it may favour | Reason |
+|---|---|---|
+| small p-values | fewer, strong conditional associations | hypothesis-testing threshold |
+| AIC or AICc | good fit with a complexity penalty | estimated information loss |
+| cross-validation | model that predicts held-out patches | target-specific prediction error |
+| diagnostics | revised functional form or variance model | adequacy of assumptions |
+| ecology | interpretable, plausible structure | knowledge beyond the dataset |
+
+Disagreement between metrics/options is actually informative. Guidance might be driven by the stated goal for the model. You should explain how the stated goal helps deciding what to do. 
+
+## A possible conclusion for these data
+
+The bird data support a strong association between abundance and log patch area. Grazing may add useful information, but estimates for five categories are imprecise with only 56 patches. The interaction is demanding for this sample.
+
+A defensible report would:
+
+- compare the area and additive models;
+- retain the interaction as a sensitivity model if ecology motivates it;
+- present AICc and cross-validation together;
+- discuss influential patches and residual tails;
+- avoid causal claims about changing grazing.
+
+## Reporting checklist
+
+- scientific goal and target population;
+- candidate formulas and ecological rationale;
+- transformations and factor reference levels;
+- selection criterion and complete comparison table;
+- coefficient estimates with uncertainty;
+- diagnostic plots and sensitivity results;
+- validation design, metric, and units;
+- limits, including selection uncertainty and causality.
+
+Reproducibility requires the unsuccessful candidates are reported too, not only the "best" model.
+
+## Common traps
+
+| Trap | Better interpretation |
+|---|---|
+| “`p > 0.05` means no effect” | The association may be small or absent, but the data may also provide little power or precision. |
+| “Lowest AIC means the true model” | It has the lowest estimated information loss within the candidate set, accounting for parsimony. |
+| “High R<sup>2</sup> means a valid model” | R<sup>2</sup> describes in-sample fit only. A useful model can have R<sup>2</sup> = 0.04, while a poor model can have R<sup>2</sup> = 0.98. |
+| “Stepwise selection removed confounding” | The search simplified the supplied formula. Confounding follows from the data-generating structure and may not be removable through selection. |
+| “Normal residuals prove independence” | Independence follows primarily from the sampling design and dependence structure. |
+
+## Final message
+
+All models are wrong, but some are useful!
+
+Model selection asks which approximation serves a stated purpose.
+
+Model diagnostics ask how the fitted approximation disagrees with the observed data.
+
+Validation asks how performance transfers to the intended target.
+
+::: {.callout-important}
+All three require ecological judgment. None can be delegated to a single number and you need to have your brain turned on way before the computer is turned on!
+:::
+
+## R reference
+
+```{r}
+#| eval: false
+summary(model)                       # coefficients and t-tests
+anova(smaller_model, larger_model)   # nested partial F-test
+drop1(model, test = "F")             # whole-term deletion tests
+AIC(model_1, model_2)                # information criterion
+step(global_model, trace = 0)        # stepwise AIC search
+plot(model)                           # four standard diagnostics
+hatvalues(model)                      # leverage
+cooks.distance(model)                # influence
+predict(model, newdata, interval = "prediction")
+```
+
+The code in this deck runs from the supplied `forest_birds_loyn.csv` file.
+
+## Optional note: RMSE and residual standard error
+
+Both quantities use the residual sum of squares, RSS, but divide by different
+amounts.
+
+::: {.model-equation}
+In-sample RMSE = √(RSS / <i>n</i>)
+
+Residual standard error = √(RSS / (<i>n</i> − <i>p</i>))
+:::
+
+- *n* is the number of observations.
+- *p* is the number of estimated coefficients, including the intercept.
+- RMSE describes the average fitted-residual magnitude.
+- The residual standard error estimates the error standard deviation, σ, using the residual degrees of freedom.
+
+Because *n − p* is smaller than *n*, the residual standard error is normally
+larger than the in-sample RMSE.
+
+::: {.callout-important}
+`summary(lm_object)` reports the **residual standard error**, labelled
+“Residual standard error” near the bottom of its output. It does **not** report
+the in-sample RMSE by default.
+:::
+
+## Optional note: the difference in R
+
+```{r}
+rss <- sum(residuals(m_add)^2)
+n <- nobs(m_add)
+p <- length(coef(m_add))
+
+error_summary <- data.frame(
+  Quantity = c("In-sample RMSE", "Residual standard error"),
+  Calculation = c("sqrt(RSS / n)", "sqrt(RSS / (n - p))"),
+  Value = c(sqrt(rss / n), summary(m_add)$sigma)
+)
+knitr::kable(error_summary, digits = 2, row.names = FALSE)
+```
+
+- `sqrt(mean(residuals(m_add)^2))` calculates the in-sample RMSE; `summary(m_add)` does not display it.
+- `summary(m_add)$sigma` extracts the **residual standard error reported by `summary(m_add)`**.
+- Neither quantity provides out-of-sample validation.
+- In-sample RMSE appears here because it is directly comparable in units and calculation with cross-validated RMSE.
+
+## Optional note: R-squared and adjusted R-squared
+
+::: {.model-equation}
+R<sup>2</sup> = 1 − RSS / TSS
+
+Adjusted R<sup>2</sup> = 1 − (1 − R<sup>2</sup>)(<i>n</i> − 1) / (<i>n</i> − <i>p</i>)
+:::
+
+- RSS is the residual sum of squares.
+- TSS is the total sum of squares around the observed mean.
+- *n* is the number of observations.
+- *p* is the number of estimated coefficients, including the intercept.
+
+R<sup>2</sup> is the proportional reduction in in-sample squared error relative
+to an intercept-only model. Adjusted R<sup>2</sup> adds a penalty for estimating
+more coefficients.
+
+[Return to redundancy and collinearity](#redundancy-and-collinearity).
+
+## Optional note: how the measures behave
+
+| Property | R<sup>2</sup> | Adjusted R<sup>2</sup> |
+|---|---|---|
+| Adding a predictor | Never decreases | Can increase or decrease |
+| Complexity penalty | None | Uses residual degrees of freedom |
+| Possible values | Usually 0 to 1 with an intercept | Can be negative |
+| Main use | Describing in-sample variance explained | Comparing fits with different numbers of terms |
+| Out-of-sample validation | No | No |
+
+Adjusted R<sup>2</sup> rewards a new term only when its reduction in RSS is large
+enough to offset the loss of degrees of freedom. It remains an in-sample measure
+and does not replace residual diagnostics, AIC or validation.
+
+## Optional note: the bird-model example
+
+```{r}
+r2_comparison <- data.frame(
+  Model = names(candidate_models),
+  Coefficients = sapply(candidate_models, function(x) length(coef(x))),
+  R_squared = sapply(candidate_models, function(x) summary(x)$r.squared),
+  Adjusted_R_squared = sapply(candidate_models,
+                             function(x) summary(x)$adj.r.squared)
+)
+r2_comparison <- r2_comparison[
+  order(r2_comparison$Adjusted_R_squared, decreasing = TRUE),
+]
+knitr::kable(r2_comparison, digits = c(0, 0, 3, 3), row.names = FALSE,
+             col.names = c("Model", "Coefficients", "R-squared",
+                           "Adjusted R-squared"))
+```
+
+The interaction model necessarily has at least as high an R<sup>2</sup> as its
+nested additive model. Adjusted R<sup>2</sup> asks whether the extra interaction
+coefficients reduce RSS enough to justify their cost, but it still evaluates the
+same fitted sample.
+
+## Optional note: why random effects?
+
+Ecological observations often come in groups:
+
+- repeated counts from the same patch;
+- patches within the same region;
+- surveys conducted by the same observer or during the same year.
+
+Observations from the same group may resemble one another. An ordinary linear
+model treats all residuals as independent, which can underestimate uncertainty
+when grouped dependence remains.
+
+| Fixed effect | Random effect |
+|---|---|
+| A shared association or named contrast we want to estimate | A group-specific deviation from the shared relationship |
+| One coefficient per included term or category | Deviations described by a common variance |
+| Example: association with log patch area | Example: each region has its own baseline abundance |
+
+“Random” describes a probability model for group-to-group variation. It does
+not mean that the variable was chosen randomly or is scientifically unimportant.
+
+[Return to the modelling workflow](#a-possible-sensible-workflow).
+
+## Optional note: a random-intercept model
+
+Suppose patch *i* occurs in region *j*:
+
+::: {.model-equation}
+<i>Y</i><sub>ij</sub> = β<sub>0</sub> + β<sub>1</sub><i>X</i><sub>ij</sub> + <i>b</i><sub>j</sub> + ε<sub>ij</sub>
+
+<i>b</i><sub>j</sub> ∼ Normal(0, σ<sup>2</sup><sub>region</sub>)
+:::
+
+- β<sub>0</sub> and β<sub>1</sub> describe the shared population relationship.
+- <i>b</i><sub>j</sub> shifts the intercept for region *j* above or below the shared intercept.
+- σ<sup>2</sup><sub>region</sub> measures variation among regional intercepts.
+- Observations from the same region become correlated because they share <i>b</i><sub>j</sub>.
+
+This is called a **linear mixed model** because it combines fixed effects with
+random effects.
+
+## Optional note: random slopes and practical cautions
+
+A random slope allows the association with a predictor to vary among groups. For
+example, the patch-area association might differ among regions.
+
+```{r}
+#| eval: false
+library(lme4)
+
+# Region-specific intercepts
+lmer(abundance ~ log_area + grazing.intensity + (1 | region), data = birds)
+
+# Region-specific intercepts and log-area slopes
+lmer(abundance ~ log_area + grazing.intensity +
+       (1 + log_area | region), data = birds)
+```
+
+- Random effects require a genuine grouping structure with replication.
+- Very few groups provide weak information about the among-group variance.
+- A factor is not automatically a random effect merely because it has many levels.
+- The sampling design and scientific target determine whether group-specific variation belongs in the model.
+

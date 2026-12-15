@@ -1,0 +1,386 @@
+---
+title: "Solution 2: occurrence of an oribatid mite"
+subtitle: "Selecting and validating a binomial GAM"
+author: "Ecological Modelling"
+date: today
+date-format: "D MMMM YYYY"
+format:
+  html:
+    theme: [default, solutions-report.scss]
+    toc: true
+    toc-depth: 3
+    number-sections: true
+    code-fold: true
+    code-summary: "Show R code"
+    code-tools: true
+    embed-resources: true
+    df-print: paged
+execute:
+  warning: false
+  message: false
+  echo: true
+editor: source
+---
+
+```{r}
+#| label: setup
+#| include: false
+options(width = 95, scipen = 3)
+library(mgcv)
+library(knitr)
+
+mites <- read.csv("oribatid_mite_occurrence.csv")
+mites$substrate <- factor(mites$substrate)
+mites$shrub <- ordered(mites$shrub)
+mites$topography <- factor(mites$topography)
+
+log_loss <- function(y, p) {
+  p <- pmin(pmax(p, 1e-8), 1 - 1e-8)
+  -mean(y * log(p) + (1 - y) * log(1 - p))
+}
+brier <- function(y, p) mean((y - p)^2)
+auc <- function(y, p) {
+  pos <- p[y == 1]
+  neg <- p[y == 0]
+  mean(outer(pos, neg, ">") + 0.5 * outer(pos, neg, "=="))
+}
+
+set.seed(1621)
+```
+
+## The ecological question
+
+The response records whether the oribatid mite morphospecies coded **NCOR** was
+detected in each of 70 peatland soil cores. We ask:
+
+> How does occurrence probability vary along the substrate water-content
+> gradient, and is a nonlinear response supported strongly enough to retain a GAM?
+
+The sampling area is only 2.5 × 10 m, but nearby cores may still share
+environmental conditions or dispersal history. Spatial dependence is therefore
+part of validation, not an afterthought.
+
+```{r}
+str(mites)
+summary(mites)
+table(mites$present)
+```
+
+## Exploratory view
+
+```{r}
+#| label: occurrence-exploration
+#| fig-width: 10
+#| fig-height: 4.7
+#| fig-cap: "Observed occurrences and descriptive binned proportions along the water-content gradient."
+set.seed(1622)
+plot(mites$water_content, jitter(mites$present, 0.055), pch = 16,
+     col = adjustcolor("#0B7285", 0.42), xlab = "Water content (g/L)",
+     ylab = "NCOR occurrence", yaxt = "n", ylim = c(-0.12, 1.12), bty = "l")
+axis(2, at = 0:1, labels = c("absent", "present"))
+bins <- cut(mites$water_content,
+  breaks = quantile(mites$water_content, seq(0, 1, 0.2)), include.lowest = TRUE)
+points(tapply(mites$water_content, bins, mean),
+       tapply(mites$present, bins, mean), pch = 21, bg = "#E07A2D",
+       col = "white", cex = 2.1, lwd = 1.5)
+```
+
+The binned proportions suggest a mid-gradient peak, but they are not a fitted
+model and depend on bin boundaries. A binomial model uses all 70 binary
+observations and constrains predictions to the interval from zero to one.
+
+## Candidate models
+
+The candidate set separates three questions:
+
+1. Is there evidence for any water-content association?
+2. Is a straight line on the logit scale adequate?
+3. Do measured habitat covariates improve a smooth water-content model?
+
+```{r}
+glm_null <- glm(present ~ 1, family = binomial, data = mites)
+glm_linear <- glm(present ~ water_content, family = binomial, data = mites)
+glm_quadratic <- glm(
+  present ~ water_content + I(water_content^2), family = binomial, data = mites)
+
+gam_water <- gam(present ~ s(water_content, k = 6),
+  family = binomial, method = "ML", data = mites)
+gam_density <- gam(present ~ s(water_content, k = 6) + substrate_density,
+  family = binomial, method = "ML", data = mites)
+gam_topography <- gam(present ~ s(water_content, k = 6) + topography,
+  family = binomial, method = "ML", data = mites)
+```
+
+We use `method = "ML"` for AIC comparison among GAMs with different fixed-effect
+structures. After selection, the final GAM is refitted with REML.
+
+## Model selection
+
+```{r}
+models <- list(
+  "Intercept only" = glm_null,
+  "Linear logit: water" = glm_linear,
+  "Quadratic logit: water" = glm_quadratic,
+  "GAM: smooth water" = gam_water,
+  "GAM: smooth water + density" = gam_density,
+  "GAM: smooth water + topography" = gam_topography
+)
+
+aic_tab <- data.frame(
+  Model = names(models),
+  K = sapply(models, function(m) attr(logLik(m), "df")),
+  AIC = sapply(models, AIC), row.names = NULL
+)
+aic_tab$delta_AIC <- aic_tab$AIC - min(aic_tab$AIC)
+aic_tab$weight <- exp(-0.5 * aic_tab$delta_AIC)
+aic_tab$weight <- aic_tab$weight / sum(aic_tab$weight)
+aic_tab <- aic_tab[order(aic_tab$AIC), ]
+aic_tab[, 2:5] <- round(aic_tab[, 2:5], 3)
+kable(aic_tab, align = c("l", "r", "r", "r", "r"))
+```
+
+The linear-logit model is inadequate. Both a quadratic GLM and a GAM capture
+curvature. Adding substrate density changes AIC very little; the extra effect is
+not sufficiently supported to complicate the primary model. The GAM avoids
+asserting that the ecological response must be exactly quadratic.
+
+```{r}
+summary(gam_water)
+```
+
+The effective degrees of freedom are clearly above one, so the penalized fit did
+not collapse to a straight line. The smooth term is supported, and the AIC
+improvement over the linear model is large.
+
+::: {.callout-important}
+We select a binomial GAM with a smooth water-content effect, then refit it with
+REML for final estimation. The quadratic GLM remains a credible sensitivity
+model because its AIC is close and it tells the same broad ecological story.
+:::
+
+```{r}
+gam_final <- gam(present ~ s(water_content, k = 6),
+  family = binomial, method = "REML", data = mites)
+```
+
+## Response-scale interpretation
+
+```{r}
+#| label: occurrence-fit
+#| fig-width: 9
+#| fig-height: 5.5
+nd <- data.frame(water_content = seq(min(mites$water_content),
+                                     max(mites$water_content), length.out = 300))
+pg <- predict(gam_final, nd, type = "link", se.fit = TRUE)
+pl <- predict(glm_linear, nd, type = "response")
+pq <- predict(glm_quadratic, nd, type = "response")
+
+set.seed(1623)
+plot(mites$water_content, jitter(mites$present, 0.045), pch = 16,
+     col = adjustcolor("#6C7A86", 0.35), xlab = "Water content (g/L)",
+     ylab = "Probability of NCOR occurrence", ylim = c(0, 1), bty = "l")
+polygon(c(nd$water_content, rev(nd$water_content)),
+        c(plogis(pg$fit - 1.96 * pg$se.fit),
+          rev(plogis(pg$fit + 1.96 * pg$se.fit))),
+        col = adjustcolor("#E07A2D", 0.18), border = NA)
+lines(nd$water_content, pl, col = "#0B7285", lty = 2, lwd = 2.5)
+lines(nd$water_content, pq, col = "#6A4C93", lty = 3, lwd = 2.5)
+lines(nd$water_content, plogis(pg$fit), col = "#E07A2D", lwd = 4)
+legend("topright", c("Linear GLM", "Quadratic GLM", "GAM"),
+       col = c("#0B7285", "#6A4C93", "#E07A2D"),
+       lty = c(2, 3, 1), lwd = c(2.5, 2.5, 4), bty = "n")
+```
+
+Occurrence probability rises from the drier cores, peaks within the observed
+gradient, and then falls at the wettest end. The GAM and quadratic GLM agree on
+the broad hump-shaped pattern. Uncertainty grows near both boundaries, so the
+location and height of the peak should not be reported as a sharp biological
+threshold.
+
+## Diagnostics
+
+```{r}
+#| label: gam-diagnostics
+#| fig-width: 10
+#| fig-height: 7.5
+set.seed(1624)
+p <- fitted(gam_final)
+y <- mites$present
+p_lo <- ifelse(y == 0, 0, 1 - p)
+p_hi <- ifelse(y == 0, 1 - p, 1)
+rq <- qnorm(runif(length(y), p_lo, p_hi))
+
+par(mfrow = c(2, 2), mar = c(4.2, 4.2, 1.8, 0.7), bty = "l")
+plot(p, rq, pch = 16, col = adjustcolor("#0B7285", 0.5),
+     xlab = "Fitted probability", ylab = "Randomized quantile residual")
+abline(h = 0, lty = 2)
+lines(lowess(p, rq), col = "#E07A2D", lwd = 2)
+qqnorm(rq, pch = 16, col = adjustcolor("#0B7285", 0.5))
+qqline(rq, col = "#E07A2D", lwd = 2)
+plot(mites$water_content, residuals(gam_final, type = "deviance"),
+     pch = 16, col = adjustcolor("#0B7285", 0.5),
+     xlab = "Water content", ylab = "Deviance residual")
+abline(h = 0, lty = 2)
+plot(mites$x, mites$y, pch = 21,
+     bg = ifelse(rq > 0, "#E07A2D", "#0B7285"),
+     cex = 0.7 + abs(rq), xlab = "x coordinate (m)", ylab = "y coordinate (m)")
+legend("topright", c("positive residual", "negative residual"), pch = 21,
+       pt.bg = c("#E07A2D", "#0B7285"), bty = "n")
+par(mfrow = c(1, 1))
+```
+
+```{r}
+#| label: gam-check
+#| fig-width: 9
+#| fig-height: 5.5
+gam.check(gam_final, rep = 0)
+```
+
+The basis-dimension check asks whether `k = 6` allowed enough flexibility; it
+does not instruct us to increase `k` automatically. The spatial residual plot is
+a visual warning check rather than a formal spatial model.
+
+## Random-fold validation
+
+We compare the linear GLM, quadratic GLM and GAM with 30 repeats of stratified
+10-fold cross-validation. Brier score and log loss are minimized; AUC is
+maximized. Log loss is especially sensitive to confident wrong probabilities.
+
+```{r}
+#| label: binary-cv
+#| cache: true
+fit_binary <- function(train, test, model) {
+  if (model == "Linear GLM") {
+    m <- glm(present ~ water_content, binomial, data = train)
+  } else if (model == "Quadratic GLM") {
+    m <- glm(present ~ water_content + I(water_content^2), binomial, data = train)
+  } else {
+    m <- gam(present ~ s(water_content, k = 6), binomial,
+             method = "REML", data = train)
+  }
+  predict(m, test, type = "response")
+}
+
+set.seed(1625)
+binary_models <- c("Linear GLM", "Quadratic GLM", "GAM")
+cv_rows <- list()
+z <- 1
+for (rep in 1:30) {
+  folds <- integer(nrow(mites))
+  folds[mites$present == 0] <- sample(rep(1:10, length.out = sum(mites$present == 0)))
+  folds[mites$present == 1] <- sample(rep(1:10, length.out = sum(mites$present == 1)))
+  for (fold in 1:10) {
+    train <- mites[folds != fold, ]
+    test <- mites[folds == fold, ]
+    for (model_name in binary_models) {
+      cv_rows[[z]] <- data.frame(
+        observed = test$present,
+        predicted = fit_binary(train, test, model_name),
+        model = model_name, repetition = rep, fold = fold)
+      z <- z + 1
+    }
+  }
+}
+cv <- do.call(rbind, cv_rows)
+
+cv_summary <- do.call(rbind, lapply(split(cv, cv$model), function(x) {
+  data.frame(Model = x$model[1], Brier = brier(x$observed, x$predicted),
+             `Log loss` = log_loss(x$observed, x$predicted),
+             AUC = auc(x$observed, x$predicted), check.names = FALSE)
+}))
+cv_summary[, -1] <- round(cv_summary[, -1], 3)
+cv_summary <- cv_summary[order(cv_summary$`Log loss`), ]
+kable(cv_summary, row.names = FALSE)
+```
+
+The curved models validate much better than the linear logit. The GAM and
+quadratic GLM are usually close, which is appropriate: both represent the same
+broad hump, while the GAM estimates its shape with a smoothness penalty rather
+than imposing an exact parabola.
+
+## Calibration
+
+```{r}
+#| label: calibration
+#| fig-width: 8
+#| fig-height: 5
+gam_cv <- cv[cv$model == "GAM", ]
+cal_bins <- cut(gam_cv$predicted,
+  breaks = quantile(gam_cv$predicted, seq(0, 1, 0.1)), include.lowest = TRUE)
+cal <- aggregate(cbind(predicted, observed) ~ cal_bins, gam_cv, mean)
+plot(cal$predicted, cal$observed, pch = 21, bg = "#E07A2D", cex = 1.6,
+     xlim = c(0, 1), ylim = c(0, 1), xlab = "Mean predicted probability",
+     ylab = "Observed occurrence proportion", bty = "l")
+abline(0, 1, lty = 2, col = "#0B7285", lwd = 2)
+```
+
+Calibration is necessarily uncertain with only 70 sites. The purpose is to
+detect gross overconfidence, not to certify every decile as accurately estimated.
+
+## Spatially blocked sensitivity check
+
+Random folds can be optimistic when nearby sites resemble one another. As a
+simple sensitivity analysis, we hold out five contiguous bands along the longer
+`x` direction.
+
+```{r}
+#| label: spatial-cv
+spatial_fold <- cut(mites$x,
+  breaks = quantile(mites$x, seq(0, 1, length.out = 6)),
+  include.lowest = TRUE, labels = FALSE)
+
+spatial_pred <- rep(NA_real_, nrow(mites))
+for (fold in sort(unique(spatial_fold))) {
+  train <- mites[spatial_fold != fold, ]
+  test <- mites[spatial_fold == fold, ]
+  m <- gam(present ~ s(water_content, k = 6), binomial,
+           method = "REML", data = train)
+  spatial_pred[spatial_fold == fold] <- predict(m, test, type = "response")
+}
+
+validation_comparison <- data.frame(
+  Validation = c("Repeated random folds", "Five spatial x-blocks"),
+  Brier = c(brier(gam_cv$observed, gam_cv$predicted),
+            brier(mites$present, spatial_pred)),
+  `Log loss` = c(log_loss(gam_cv$observed, gam_cv$predicted),
+                 log_loss(mites$present, spatial_pred)),
+  AUC = c(auc(gam_cv$observed, gam_cv$predicted),
+          auc(mites$present, spatial_pred)), check.names = FALSE
+)
+validation_comparison[, -1] <- round(validation_comparison[, -1], 3)
+kable(validation_comparison, row.names = FALSE)
+```
+
+The blocked result is a deliberately harder test of transfer across space. It is
+only a sensitivity check—five bands are not a complete spatial model—but it
+shows why the validation design must resemble the intended prediction task.
+
+## Sensitivity and limitations
+
+- The quadratic GLM is a plausible simpler description; the exact shape is not
+  uniquely identified by 70 binary observations.
+- Detection is treated as perfect: absence in a core means “not observed,” not
+  necessarily true absence from the local peatland.
+- The cores occupy one very small area in one year, so external validity is narrow.
+- Nearby observations may be dependent; a spatial GAM or correlated model would
+  be a next step, not something hidden by random cross-validation.
+- The final downturn has the least information and should not be extrapolated
+  beyond the observed water-content range.
+
+## Final conclusion
+
+::: {.solution-box}
+NCOR occurrence is nonlinearly associated with substrate water content. A
+straight-line binomial GLM misses a pronounced hump-shaped response. A penalized
+binomial GAM uses about three effective degrees of freedom, improves AIC by
+roughly 17 relative to the linear logit, and improves repeated out-of-sample
+probability predictions. A quadratic GLM gives a similar broad pattern and is an
+important sensitivity model. The GAM is justified here, but inference remains
+associational, spatially limited and uncertain at the wettest boundary.
+:::
+
+## Reproducibility
+
+```{r}
+sessionInfo()
+```

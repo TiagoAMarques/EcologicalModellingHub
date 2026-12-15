@@ -1,0 +1,8 @@
+.reveal .slides pre {
+  font-size: 0.68em !important;
+}
+
+.reveal .slides pre code {
+  font-size: 1em !important;
+  line-height: 1.22;
+}

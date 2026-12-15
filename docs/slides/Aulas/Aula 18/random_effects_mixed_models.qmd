@@ -1,0 +1,2060 @@
+---
+title: "Random effects and mixed models"
+subtitle: "LMMs, GLMMs and GAMMs for grouped ecological data"
+author: "Ecological Modelling"
+date: today
+date-format: "D MMMM YYYY"
+format:
+  revealjs:
+    theme: [default, ../Aula 16_17/model-selection.scss]
+    css:
+      - aula18-code.css
+      - include/webex.css
+    include-after-body: include/webex.js
+    slide-number: c/t
+    progress: true
+    embed-resources: true
+    code-overflow: wrap
+    html-math-method: mathml
+    transition: fade
+    width: 1600
+    height: 900
+execute:
+  echo: true
+  warning: false
+  message: false
+  freeze: auto
+editor: source
+---
+
+```{r}
+#| label: setup
+#| include: false
+options(width = 82, scipen = 3)
+par(las = 1, bty = "l", mar = c(4.2, 4.4, 1.2, 0.7),
+    col = "#17324D", col.axis = "#17324D", col.lab = "#17324D")
+
+library(lme4)
+library(mgcv)
+library(knitr)
+
+cols <- c("#0B7285", "#E07A2D", "#6A4C93", "#2A9D8F", "#C44536")
+
+# LMM case: repeated growth measurements within forest plots
+lmm_dat <- read.csv("forest_growth_mixed_model.csv")
+lmm_dat$plot <- factor(lmm_dat$plot)
+lmm_dat$treatment <- factor(lmm_dat$treatment,
+                            levels = c("control", "thinned"))
+lmm_ri <- lmer(height_gain ~ year * treatment + (1 | plot), data = lmm_dat)
+lmm_rs <- lmer(height_gain ~ year * treatment + (year | plot), data = lmm_dat)
+
+# GLMM case: repeated presence observations within wetlands
+glmm_dat <- read.csv("wetland_amphibian_occurrence.csv")
+glmm_dat$wetland <- factor(glmm_dat$wetland)
+glmm_dat$restored <- factor(glmm_dat$restored, levels = c("no", "yes"))
+glmm_fit <- glmer(present ~ restored + water_depth + (1 | wetland),
+                  family = binomial, data = glmm_dat)
+glm_naive <- glm(present ~ restored + water_depth,
+                 family = binomial, data = glmm_dat)
+
+# Gamma GLMM case: ten amphibian weights per wetland visit
+gamma_dat <- read.csv("wetland_amphibian_body_weight.csv")
+gamma_dat$wetland <- factor(gamma_dat$wetland)
+gamma_dat$restored <- factor(gamma_dat$restored, levels = c("no", "yes"))
+gamma_rs <- glmer(
+  body_weight ~ restored + water_depth + (water_depth | wetland),
+  family = Gamma(link = "log"), data = gamma_dat,
+  control = glmerControl(optimizer = "bobyqa")
+)
+
+# GAMM case: nonlinear seasonal trajectories within ponds
+gamm_dat <- read.csv("pond_chlorophyll_seasonality.csv")
+gamm_dat$pond <- factor(gamm_dat$pond)
+gamm_dat$nutrient <- factor(gamm_dat$nutrient,
+                            levels = c("ambient", "enriched"))
+gamm_fit <- gam(chlorophyll ~ nutrient + s(week, k = 8) + s(pond, bs = "re"),
+                method = "REML", data = gamm_dat)
+gam_naive <- gam(chlorophyll ~ nutrient + s(week, k = 8),
+                 method = "REML", data = gamm_dat)
+
+# Applied modelling challenge: egg counts within ponds
+eggs_dat <- read.csv("eggs.csv")
+eggs_dat$pond <- factor(eggs_dat$pond)
+eggs_dat$restored <- factor(eggs_dat$restored, levels = c("no", "yes"))
+```
+
+## Learning goals
+
+By the end, you should be able to:
+
+- recognise grouping and repeated measurements that create dependence;
+- distinguish fixed effects from random effects;
+- specify random intercepts and random slopes;
+- choose among LMMs, GLMMs and GAMMs from the response and mean structure;
+- interpret conditional effects and variance components;
+- diagnose common mixed-model problems.
+
+::: {.callout-note}
+Mixed models extend the models from past classes by representing variation among
+groups explicitly. Model selection and validation still apply.
+:::
+
+# Why random effects?
+
+## The independence assumption
+
+The linear models, GLMs and GAMs considered so far shared a key assumption:
+after accounting for the predictors, observations were treated as independent.
+
+The consequence is that residuals are also independent. 
+
+::: {.model-equation}
+After accounting for the predictors, the unexplained deviations of different
+observations (i.e. the errors/residuals) are independent.
+:::
+
+Under independence, knowing the unexplained deviation for one observation tells
+us nothing about another. 
+
+Repeated measurements and grouped sampling change
+this: observations from the same individual, site or sampling unit can share
+unmodelled variation.
+
+Mixed models extend the earlier (fixed effects) models by representing that dependence explicitly.
+
+## Independence is a design question
+
+Observations (typically the rows in a `data.frame`) may share information because they come from the same:
+
+| Grouping unit | Examples of repeated observations |
+|---|---|
+| Individual | repeated measurements, locations or behaviours |
+| Site | visits, years or subsamples within one site |
+| Species | traits measured across populations or studies |
+| Observer or method | measurements produced by the same process |
+
+Observations within a group often resemble each other more than observations
+from different groups. The sampling design tells us where dependence may occur.
+
+## Pseudoreplication
+
+Suppose 20 measurements come from each of five ponds.
+
+- The dataset contains 100 rows.
+- It does not contain 100 independent ponds.
+- A pond-level treatment still has (only) five independent experimental units.
+
+Treating all rows as independent can make uncertainty too small and evidence
+against a null hypothesis appear stronger than the design supports.
+
+::: {.callout-important}
+More measurements within a group improve knowledge of that group, but they provide no added information about new possible groups.
+:::
+
+## Three sources of variation
+
+::: {.model-equation}
+Observed variation = fixed effects + group variation + residual variation
+:::
+
+| Source | Ecological meaning |
+|---|---|
+| Fixed effects | systematic differences associated with measured predictors |
+| Random effects | deviations associated with sampled groups |
+| Residual | remaining observation-level variation |
+
+* Random effects account for dependence by allowing observations from the same
+group to share a deviation from the common fixed effects intercept and slope(s). 
+
+* Models containing both fixed and random effects are
+called **mixed models**.
+
+## Fixed or random?
+
+Treat a predictor as a fixed effect when its named levels or contrasts are the
+scientific target. Use a random effect when sampled groups represent a broader
+population and group-to-group variation matters.
+
+::: {style="margin: 1em 0 1em 0;"}
+| Question | Typical representation |
+|---|---|
+| Did restoration change occurrence? | restoration as a fixed effect |
+| How much do wetlands differ? | wetland as a random effect |
+| Do these three named regions differ? | region as a fixed effect |
+| Account for sampled observers | observer as a random effect |
+:::
+
+* The number of levels of a factor is not the basis for the justification to choose it to be fixed or random. 
+
+* The decision comes from the estimand and the design.
+
+* Random effects are usually factors for which we are not interested in the particular level effects, but that we want to account such levels to better represent the variation in the response.
+
+* Random effects usually represent a random sample of the possible levels of a factor, but there is a larger population of unobserved levels (e.g. sampled some sites, but there are infinite sites, used some observers, but there are millions of possible observers)
+
+## Practice: fixed or random?
+
+For each study, classify the **bold factor** according to the stated scientific
+aim and sampling design.
+
+| Ecological setting | Classification |
+|---|---|
+| Researchers compare amphibian occurrence between **restored and unrestored wetlands**. The restoration contrast is the scientific target. | `r webexercises::mcq(c(answer = "Fixed effect", "Random effect"))` |
+| Researchers repeatedly sample **30 ponds** selected from ponds across a region. They want to account for pond-to-pond variation. | `r webexercises::mcq(c("Fixed effect", answer = "Random effect"))` |
+| Researchers compare abundance among the three named **habitat types** forest, grassland and wetland. These contrasts are the target. | `r webexercises::mcq(c(answer = "Fixed effect", "Random effect"))` |
+| Twelve **observers** from the field team each survey several sites. Observer differences are not themselves of scientific interest. | `r webexercises::mcq(c("Fixed effect", answer = "Random effect"))` |
+
+::: {.small-note}
+Ask what the study aims to estimate: named contrasts, or variation among sampled
+groups representing a broader population.
+:::
+
+# Linear mixed models
+
+## Random-intercept LMM
+
+For observation *i* in group *j*:
+
+::: {.model-equation}
+Y<sub>ij</sub> = β<sub>0</sub> + β<sub>1</sub>x<sub>ij</sub> + b<sub>0j</sub> + ε<sub>ij</sub>
+
+b<sub>0j</sub> ∼ N(0, σ²<sub>group</sub>), &nbsp; ε<sub>ij</sub> ∼ N(0, σ²)
+:::
+
+Each group receives its own intercept.
+
+
+```{r}
+#| eval: false
+library(lme4)
+lmer(response ~ predictor + (1 | group), data = d)
+```
+
+Note that the `lmer` function is from the `lme4` R package. Therefore for the above code to work you must first load the library 
+
+
+::: {.small-note}
+Because this LMM uses an identity link and zero-mean random effects, the
+fixed-effect line is both the line obtained by setting the random effect to zero
+and the mean line averaged across the random-effects distribution. This
+equivalence generally does not hold in GLMMs with nonlinear link functions.
+:::
+
+## What the random intercept changes
+
+```{r}
+#| echo: false
+#| fig-width: 10.2
+#| fig-height: 5.3
+#| out-width: "82%"
+plot(height_gain ~ year, data = lmm_dat,
+     col = adjustcolor(ifelse(treatment == "thinned", cols[2], cols[1]), 0.22),
+     pch = 19,
+     xlab = "Year", ylab = "Annual height gain")
+for (j in levels(lmm_dat$plot)) {
+  dd <- lmm_dat[lmm_dat$plot == j, ]
+  is_thinned <- dd$treatment[1] == "thinned"
+  lines(dd$year, dd$height_gain,
+        col = adjustcolor(if (is_thinned) cols[2] else cols[1], 0.38),
+        lty = if (is_thinned) 2 else 1, lwd = 1.5)
+}
+legend("topleft", c("Control", "Thinned"), col = cols[1:2],
+       lty = c(1, 2), lwd = 2.5, bty = "n")
+```
+
+These simulated data contain annual tree-height gain measured for six years in
+36 forest plots: 18 control plots and 18 thinned plots. Plots begin at different
+baselines, so a random intercept represents persistent plot differences while
+estimating one average time trend.
+
+::: {.small-note}
+**Student challenge:** reproduce this figure using
+`forest_growth_mixed_model.csv`. [Plotting code](#lmm-data-plot-code)
+is provided at the end of the deck.
+:::
+
+## Partial pooling
+
+Group estimates combine two sources of information:
+
+- observations from the group;
+- the estimated population distribution of groups.
+
+Groups with little or noisy information move more strongly towards the overall
+mean. Groups with abundant precise information retain more of their observed deviation.
+
+::: {.callout-note}
+This shrinkage usually improves prediction for sampled groups and avoids fitting
+an unrelated coefficient for every group.
+:::
+
+## Random-intercept model output
+
+```{r}
+summary(lmm_ri, correlation = FALSE)
+```
+
+::: {.small-note}
+The **Random effects** section reports the plot-intercept and residual variance
+estimates. The next slide uses those two values to calculate the ICC. The lack
+of fixed-effect p-values is deliberate; [the reason and optional methods are
+explained in the extra slides](#lmm-p-values).
+:::
+
+## Intraclass correlation
+
+For a Gaussian random-intercept model:
+
+::: {.model-equation}
+ICC = σ²<sub>group</sub> / (σ²<sub>group</sub> + σ²)
+:::
+
+The ICC describes the share of residual variation associated with differences
+among groups. It also measures the correlation expected between two observations
+from the same group under this model.
+
+```{r}
+#| echo: false
+vc <- as.data.frame(VarCorr(lmm_ri))
+icc <- vc$vcov[vc$grp == "plot"] / sum(vc$vcov)
+data.frame(Estimated_ICC = icc) |> knitr::kable(digits = 3)
+```
+
+## Fitted random-intercept relationships {#random-intercept-fitted-plot}
+
+```{r}
+#| echo: false
+#| fig-width: 10.4
+#| fig-height: 5.4
+#| out-width: "84%"
+plot(height_gain ~ year, data = lmm_dat, pch = 19, cex = 0.58,
+     col = adjustcolor(cols[as.integer(lmm_dat$treatment)], 0.13),
+     xlab = "Years since treatment", ylab = "Annual height gain")
+z <- seq(min(lmm_dat$year), max(lmm_dat$year), length.out = 100)
+for (j in levels(lmm_dat$plot)) {
+  trt <- lmm_dat$treatment[lmm_dat$plot == j][1]
+  nd <- data.frame(
+    year = z,
+    treatment = factor(trt, levels = levels(lmm_dat$treatment)),
+    plot = factor(j, levels = levels(lmm_dat$plot))
+  )
+  lines(z, predict(lmm_ri, nd),
+        col = adjustcolor(cols[as.integer(trt)], 0.28),
+        lty = if (trt == "thinned") 2 else 1, lwd = 1.2)
+}
+for (trt in levels(lmm_dat$treatment)) {
+  nd <- data.frame(
+    year = z,
+    treatment = factor(trt, levels = levels(lmm_dat$treatment)),
+    plot = factor(levels(lmm_dat$plot)[1], levels = levels(lmm_dat$plot))
+  )
+  lines(z, predict(lmm_ri, nd, re.form = NA),
+        col = cols[match(trt, levels(lmm_dat$treatment))],
+        lty = if (trt == "thinned") 2 else 1, lwd = 3)
+}
+legend("topleft", c("Control fixed-effect mean", "Thinned fixed-effect mean"),
+       col = cols[1:2], lty = c(1, 2), lwd = 3, bty = "n")
+```
+
+Within each treatment, the fitted plot lines are parallel because the model
+allows plot intercepts to vary but keeps the year slope common.
+
+[Commented plotting code](#random-intercept-plot-code).
+
+## Random slopes
+
+Groups may differ in both baseline and response to a predictor:
+
+::: {.model-equation}
+Y<sub>ij</sub> = β<sub>0</sub> + β<sub>1</sub>x<sub>ij</sub> + b<sub>0j</sub> + b<sub>1j</sub>x<sub>ij</sub> + ε<sub>ij</sub>
+
+(b<sub>0j</sub>, b<sub>1j</sub>)<sup>T</sup> ∼ N<sub>2</sub>((0, 0)<sup>T</sup>, Σ<sub>b</sub>), &nbsp; ε<sub>ij</sub> ∼ N(0, σ²)
+:::
+
+Random-effect vectors are independent across groups and independent of the
+residual errors. Σ<sub>b</sub> contains the random-intercept variance,
+random-slope variance and their covariance.
+
+```{r}
+#| eval: false
+lmer(response ~ x + (x | group), data = d)
+```
+
+`(x | group)` estimates random intercept variance, random slope variance and
+their correlation.
+
+## Random-slope design requirements
+
+A random slope needs within-group information about that predictor.
+
+- A predictor that never changes within a group cannot have a group-specific slope.
+- Few observations per group give little information about slope variation across groups.
+- Sparse designs may produce singular fits or unstable correlations.
+- Random-effects complexity must reflect the replication in the design.
+
+The scientific design should support the covariance structure, otherwise the software might struggle in its attempt to estimate it.
+
+## LMM case study: forest growth
+
+```{r}
+#| echo: false
+#| fig-width: 10.2
+#| fig-height: 5.2
+#| out-width: "82%"
+plot(height_gain ~ year, data = lmm_dat, pch = 19,
+     col = adjustcolor(ifelse(treatment == "thinned", cols[2], cols[1]), 0.34),
+     xlab = "Years since treatment", ylab = "Annual height gain")
+for (j in levels(lmm_dat$plot)) {
+  dd <- lmm_dat[lmm_dat$plot == j, ]
+  is_thinned <- dd$treatment[1] == "thinned"
+  lines(dd$year, dd$height_gain,
+        col = adjustcolor(if (is_thinned) cols[2] else cols[1], 0.38),
+        lty = if (is_thinned) 2 else 1, lwd = 1.5)
+}
+legend("topleft", c("Control", "Thinned"), col = cols[1:2],
+       pch = 19, lty = c(1, 2), lwd = 2.5, bty = "n")
+```
+
+Each forest plot is measured for six years. Treatment varies among plots, while
+year varies within plots. Plot trajectories differ in baseline and slope.
+
+::: {.small-note}
+**Student data:** `forest_growth_mixed_model.csv`. [Plotting code](#lmm-data-plot-code).
+:::
+
+## Fitting the LMM
+
+```{r}
+#| eval: false
+lmm_ri <- lmer(
+  height_gain ~ year * treatment + (1 | plot), data = lmm_dat
+)
+lmm_rs <- lmer(
+  height_gain ~ year * treatment + (year | plot), data = lmm_dat
+)
+```
+
+## Random-slope model output
+
+```{r}
+summary(lmm_rs, correlation = FALSE)
+```
+
+::: {.small-note}
+The fixed-effect estimates support the later interpretation slide. The
+Random effects section reports variation among plot intercepts and time slopes.
+`lme4` does not report fixed-effect p-values here; [see why and how approximate
+tests can be obtained](#lmm-p-values).
+:::
+
+## Comparing the random structures
+
+```{r}
+#| echo: false
+lmm_tab <- data.frame(
+  Model = c("Random intercept", "Random intercept and slope"),
+  AIC = c(AIC(lmm_ri), AIC(lmm_rs)),
+  Plot_intercept_SD = c(attr(VarCorr(lmm_ri)$plot, "stddev")[1],
+                        attr(VarCorr(lmm_rs)$plot, "stddev")[1]),
+  Plot_slope_SD = c(NA, attr(VarCorr(lmm_rs)$plot, "stddev")[2])
+)
+knitr::kable(lmm_tab, digits = 2, row.names = FALSE)
+```
+
+The random-slope model allows plots to differ in their annual changes as well
+as their starting levels. AIC compares the two fitted structures on the same data.
+
+## Interpreting the LMM
+
+```{r}
+#| echo: false
+lmm_fixed <- data.frame(Term = names(fixef(lmm_rs)),
+                        Estimate = unname(fixef(lmm_rs)))
+knitr::kable(lmm_fixed, digits = 2, row.names = FALSE)
+```
+
+- The year coefficient is the average annual change in control plots.
+- The treatment coefficient compares groups at year zero.
+- The interaction estimates the difference in annual change after thinning.
+- Random-effect standard deviations describe remaining plot heterogeneity.
+
+## Fitted random-slope relationships {#random-slope-fitted-plot}
+
+```{r}
+#| echo: false
+#| fig-width: 10.4
+#| fig-height: 5.4
+#| out-width: "84%"
+plot(height_gain ~ year, data = lmm_dat, pch = 19, cex = 0.58,
+     col = adjustcolor(cols[as.integer(lmm_dat$treatment)], 0.13),
+     xlab = "Years since treatment", ylab = "Annual height gain")
+z <- seq(min(lmm_dat$year), max(lmm_dat$year), length.out = 100)
+for (j in levels(lmm_dat$plot)) {
+  trt <- lmm_dat$treatment[lmm_dat$plot == j][1]
+  nd <- data.frame(
+    year = z,
+    treatment = factor(trt, levels = levels(lmm_dat$treatment)),
+    plot = factor(j, levels = levels(lmm_dat$plot))
+  )
+  lines(z, predict(lmm_rs, nd),
+        col = adjustcolor(cols[as.integer(trt)], 0.28),
+        lty = if (trt == "thinned") 2 else 1, lwd = 1.2)
+}
+for (trt in levels(lmm_dat$treatment)) {
+  nd <- data.frame(
+    year = z,
+    treatment = factor(trt, levels = levels(lmm_dat$treatment)),
+    plot = factor(levels(lmm_dat$plot)[1], levels = levels(lmm_dat$plot))
+  )
+  lines(z, predict(lmm_rs, nd, re.form = NA),
+        col = cols[match(trt, levels(lmm_dat$treatment))],
+        lty = if (trt == "thinned") 2 else 1, lwd = 3)
+}
+legend("topleft", c("Control fixed-effect mean", "Thinned fixed-effect mean"),
+       col = cols[1:2], lty = c(1, 2), lwd = 3, bty = "n")
+```
+
+The conditional plot lines now vary in both intercept and slope. The thick lines
+show the fixed-effect mean relationship for each treatment.
+
+[Commented plotting code](#random-slope-plot-code).
+
+## Quick check: recover the simulated LMM parameters
+
+Compare the [random-slope model output](#random-slope-model-output) with the
+[data-generating code](#lmm-data-generating-process). Enter the **true parameter
+values used to simulate the data**, rather than their fitted estimates.
+
+:::: {.columns}
+
+::: {.column width="56%"}
+**Fixed effects**
+
+| Model term | Estimated | True value |
+|---|---:|---:|
+| Intercept: control, year 0 | `r sprintf("%.2f", fixef(lmm_rs)["(Intercept)"])` | `r webexercises::fitb(4.5, width = 5, tol = 0.001)` |
+| Annual change: control | `r sprintf("%.2f", fixef(lmm_rs)["year"])` | `r webexercises::fitb(0.72, width = 5, tol = 0.001)` |
+| Thinning difference: year 0 | `r sprintf("%.2f", fixef(lmm_rs)["treatmentthinned"])` | `r webexercises::fitb(1.1, width = 5, tol = 0.001)` |
+| Additional change: thinning | `r sprintf("%.2f", fixef(lmm_rs)["year:treatmentthinned"])` | `r webexercises::fitb(0.28, width = 5, tol = 0.001)` |
+:::
+
+::: {.column width="44%"}
+**Standard deviations**
+
+| Variation source | Estimated SD | True SD |
+|---|---:|---:|
+| Plot intercept | `r sprintf("%.2f", attr(VarCorr(lmm_rs)$plot, "stddev")["(Intercept)"])` | `r webexercises::fitb(1.6, width = 5, tol = 0.001)` |
+| Plot slope | `r sprintf("%.2f", attr(VarCorr(lmm_rs)$plot, "stddev")["year"])` | `r webexercises::fitb(0.45, width = 5, tol = 0.001)` |
+| Residual error | `r sprintf("%.2f", sigma(lmm_rs))` | `r webexercises::fitb(0.85, width = 5, tol = 0.001)` |
+:::
+
+::::
+
+::: {.small-note}
+Estimated values are rounded to two decimal places. They differ from the true
+values because the dataset is one simulated sample.
+:::
+
+## LMM data-generating process
+
+```{r}
+#| eval: false
+set.seed(1818)
+d <- expand.grid(plot = factor(1:36), year = 0:5)
+d$treatment <- factor(rep(rep(c("control", "thinned"), each = 18), times = 6))
+b0 <- rnorm(36, 0, 1.6)
+b1 <- rnorm(36, 0, 0.45)
+d$height_gain <- 4.5 + 0.72 * d$year + 1.1 * (d$treatment == "thinned") +
+  0.28 * d$year * (d$treatment == "thinned") +
+  b0[d$plot] + b1[d$plot] * d$year + rnorm(nrow(d), 0, 0.85)
+```
+
+::: {.callout-note}
+Repeat the simulation while changing the number of plots, observations per plot
+and random-slope variance. Examine bias, interval coverage and singular fits.
+:::
+
+# Generalized linear mixed models
+
+## GLMM structure
+
+A GLMM combines two aspects we have now seen separate: a response distribution and link function with random effects:
+
+::: {.model-equation}
+g(μ<sub>ij</sub>) = X<sub>ij</sub>β + Z<sub>ij</sub>b<sub>j</sub>
+:::
+
+| Response | Example family and link |
+|---|---|
+| Presence or success | binomial with logit link |
+| Event count | Poisson or negative binomial with log link |
+| Positive continuous response | Gamma with log link |
+
+The random effects operate on the link scale.
+
+::: {.callout-tip title="Further reading"}
+[Bolker et al. (2009), *Generalized linear mixed models: a practical guide for ecology and evolution*](https://doi.org/10.1016/j.tree.2008.10.008) and [O'Hara (2009), *How to make models add up: a primer on GLMMs*](https://doi.org/10.5735/086.046.0205).
+:::
+
+## Conditional interpretation
+
+In a binomial random-intercept GLMM:
+
+```{r}
+#| eval: false
+glmer(present ~ restoration + depth + (1 | wetland),
+      family = binomial, data = d)
+```
+
+The fixed-effect coefficients are **conditional effects**. They compare
+observations while holding the wetland random effect at the same value. Thus,
+`exp(β)` is a conditional odds ratio given a wetland's random effect.
+
+::: {.small-note}
+These are **not population-averaged effects or curves**. Population-averaged relationships may also be scientifically relevant, but they must be obtained in a different way. See [population-averaged effects and GEEs](#population-averaged-effects).
+:::
+
+## GLMM case study: wetland-amphibian occurrence
+
+```{r}
+#| echo: false
+#| fig-width: 10.2
+#| fig-height: 5.2
+#| out-width: "82%"
+wet_rates <- aggregate(present ~ wetland + restored, glmm_dat, mean)
+stripchart(present ~ restored, data = wet_rates, vertical = TRUE, method = "jitter",
+           pch = 19, col = adjustcolor(cols[1:2], 0.7),
+           xlab = "Restoration", ylab = "Observed amphibian occurrence proportion")
+```
+
+The simulated survey records the presence or absence of a wetland amphibian on
+eight visits to each of 42 wetlands. The model includes restoration status (21
+restored and 21 unrestored wetlands) and water depth. Wetland identity is the
+grouping variable because visits to the same wetland share habitat conditions.
+
+::: {.small-note}
+**Student data:** `wetland_amphibian_occurrence.csv`. [Plotting code](#binomial-data-plot-code).
+:::
+
+## Fitting the binomial GLMM
+
+```{r}
+#| eval: false
+glmm_fit <- glmer(
+  present ~ restored + water_depth + (1 | wetland),
+  family = binomial, data = glmm_dat
+)
+```
+
+## Binomial GLMM output
+
+```{r}
+summary(glmm_fit, correlation = FALSE)
+```
+
+::: {.small-note}
+The fixed-effect estimates are on the log-odds scale. The Random effects section
+reports the estimated wetland-intercept variance and standard deviation.
+:::
+
+## Interpreting the binomial GLMM
+
+```{r}
+#| echo: false
+glmm_res <- data.frame(
+  Term = c("Restored versus unrestored", "Water depth per metre"),
+  `Coefficient (log odds)` = c(fixef(glmm_fit)["restoredyes"],
+                               fixef(glmm_fit)["water_depth"]),
+  `Conditional odds ratio` = c(exp(fixef(glmm_fit)["restoredyes"]),
+                               exp(fixef(glmm_fit)["water_depth"])),
+  check.names = FALSE
+)
+knitr::kable(glmm_res, digits = 2, row.names = FALSE)
+```
+
+For wetlands with the same water depth and random-effect value, the model
+estimates that restored wetlands have about
+**`r round(exp(fixef(glmm_fit)["restoredyes"]), 2)` times the odds** of amphibian
+occurrence compared with unrestored wetlands.
+
+For wetlands with the same restoration status and random-effect value, each
+one-metre increase in water depth multiplies the odds of amphibian occurrence by
+about **`r round(exp(fixef(glmm_fit)["water_depth"]), 2)`**.
+
+::: {.small-note}
+The estimated wetland random-intercept standard deviation is
+`r round(attr(VarCorr(glmm_fit)$wetland, "stddev"), 2)`. It describes
+wetland-to-wetland variation on the log-odds scale and is not an odds ratio.
+:::
+
+## Conditional fitted occurrence curves
+
+```{r}
+#| echo: false
+#| fig-width: 10.2
+#| fig-height: 5.2
+#| out-width: "82%"
+set.seed(2428)
+plot(glmm_dat$water_depth,
+     jitter(glmm_dat$present, amount = 0.035),
+     pch = 19, cex = 0.65,
+     col = adjustcolor(ifelse(glmm_dat$restored == "yes", cols[2], cols[1]), 0.22),
+     xlab = "Water depth (m)", ylab = "Amphibian presence")
+depth_grid_glmm <- seq(min(glmm_dat$water_depth), max(glmm_dat$water_depth),
+                       length.out = 150)
+
+# Add conditional curves that include each sampled wetland's random intercept.
+for (j in levels(glmm_dat$wetland)) {
+  trt <- glmm_dat$restored[glmm_dat$wetland == j][1]
+  nd <- data.frame(
+    restored = factor(trt, levels = levels(glmm_dat$restored)),
+    water_depth = depth_grid_glmm,
+    wetland = factor(j, levels = levels(glmm_dat$wetland))
+  )
+  lines(depth_grid_glmm, predict(glmm_fit, nd, type = "response"),
+        col = adjustcolor(cols[match(trt, levels(glmm_dat$restored))], 0.18),
+        lty = if (trt == "yes") 2 else 1, lwd = 1.1)
+}
+
+pred_no <- predict(glmm_fit,
+  newdata = data.frame(restored = factor("no", levels = levels(glmm_dat$restored)),
+                       water_depth = depth_grid_glmm,
+                       wetland = factor(levels(glmm_dat$wetland)[1],
+                                        levels = levels(glmm_dat$wetland))),
+  type = "response", re.form = NA)
+pred_yes <- predict(glmm_fit,
+  newdata = data.frame(restored = factor("yes", levels = levels(glmm_dat$restored)),
+                       water_depth = depth_grid_glmm,
+                       wetland = factor(levels(glmm_dat$wetland)[1],
+                                        levels = levels(glmm_dat$wetland))),
+  type = "response", re.form = NA)
+lines(depth_grid_glmm, pred_no, col = cols[1], lwd = 4)
+lines(depth_grid_glmm, pred_yes, col = cols[2], lwd = 4, lty = 2)
+legend("topleft", c("Unrestored", "Restored"), col = cols[1:2],
+       lwd = 4, lty = c(1, 2), bty = "n")
+```
+
+The points are the observed presence or absence data. Thin transparent curves
+include the estimated random intercept for each sampled wetland. Thick curves
+set the wetland effect to zero and show the conditional relationship for an
+otherwise typical wetland. Neither set is population averaged.
+
+[Commented plotting code](#binomial-fitted-plot-code).
+
+## GLMM predictions at two levels
+
+| Prediction target | Included in the prediction | Interpretation |
+|---|---|---|
+| A sampled wetland | fixed effects and that wetland's estimated random effect | conditional prediction for that wetland |
+| Overall fixed-effect relationship | fixed effects only; random effect set to zero | conditional prediction for an otherwise typical wetland |
+
+```{r}
+#| eval: false
+# Includes estimated random effects for wetlands in new_d
+predict(glmm_fit, newdata = new_d, type = "response")
+
+# Excludes wetland random effects: b = 0
+predict(glmm_fit, newdata = new_d, type = "response", re.form = NA)
+```
+
+Predictions for a new wetland usually begin with the fixed-effect relationship,
+but prediction intervals should also represent variation among wetlands.
+
+::: {.small-note}
+Setting the random effect to zero does not average over its distribution. See
+[population-averaged effects and GEEs](#population-averaged-effects).
+:::
+
+## Ignoring wetland dependence
+
+```{r}
+#| echo: false
+coef_compare <- data.frame(
+  Model = c("Ordinary logistic GLM", "Wetland random-intercept GLMM"),
+  Restoration_estimate = c(coef(glm_naive)["restoredyes"],
+                           fixef(glmm_fit)["restoredyes"]),
+  Restoration_SE = c(summary(glm_naive)$coef["restoredyes", "Std. Error"],
+                     summary(glmm_fit)$coef["restoredyes", "Std. Error"])
+)
+knitr::kable(coef_compare, digits = 3, row.names = FALSE)
+```
+
+The two models target different dependence structures. A naive GLM treats all
+visits as independent and cannot describe persistent wetland heterogeneity.
+
+## Quick check: recover the simulated binomial GLMM parameters
+
+Compare the [binomial GLMM output](#binomial-glmm-output) with the
+[data-generating code](#glmm-data-generating-process). Enter the true values on
+the log-odds scale.
+
+| Model term | Estimated | True value |
+|---|---:|---:|
+| Intercept: unrestored, depth 0 | `r sprintf("%.2f", fixef(glmm_fit)["(Intercept)"])` | `r webexercises::fitb(-1.2, width = 5, tol = 0.001)` |
+| Restoration effect | `r sprintf("%.2f", fixef(glmm_fit)["restoredyes"])` | `r webexercises::fitb(1.0, width = 5, tol = 0.001)` |
+| Water-depth effect per metre | `r sprintf("%.2f", fixef(glmm_fit)["water_depth"])` | `r webexercises::fitb(2.0, width = 5, tol = 0.001)` |
+| Wetland-intercept SD | `r sprintf("%.2f", attr(VarCorr(glmm_fit)$wetland, "stddev"))` | `r webexercises::fitb(0.95, width = 5, tol = 0.001)` |
+
+::: {.small-note}
+The binomial model has no separately estimated observation-level residual SD.
+:::
+
+## GLMM data-generating process
+
+```{r}
+#| eval: false
+set.seed(1819)
+d <- expand.grid(wetland = factor(1:42), visit = 1:8)
+d$restored <- factor(rep(rep(c("no", "yes"), each = 21), times = 8))
+d$water_depth <- runif(nrow(d), 0.05, 0.9)
+b0 <- rnorm(42, 0, 0.95)
+eta <- -1.2 + 1.0 * (d$restored == "yes") +
+  2.0 * d$water_depth + b0[d$wetland]
+d$present <- rbinom(nrow(d), 1, plogis(eta))
+```
+
+::: {.callout-note}
+Repeat the simulation with fewer wetlands, stronger clustering and rare
+occurrence. Compare convergence, bias and interval coverage.
+:::
+
+## Gamma random-slope case study: amphibian body weight
+
+```{r}
+#| echo: false
+#| fig-width: 10.2
+#| fig-height: 5.2
+#| out-width: "82%"
+plot(body_weight ~ water_depth, data = gamma_dat, pch = 19,
+     cex = 0.65,
+     col = adjustcolor(ifelse(restored == "yes", cols[2], cols[1]), 0.10),
+     xlab = "Water depth (m)", ylab = "Amphibian body weight (g)")
+legend("topleft", c("Unrestored wetlands", "Restored wetlands"),
+       col = cols[1:2], pch = 19, bty = "n")
+```
+
+The example reuses the 42 wetlands, restoration status and water-depth
+measurements from the occurrence study. Researchers weigh 10 different
+amphibians on each of eight visits per wetland, giving 80 amphibians per wetland
+and 3,360 observations. Body weight is the positive Gamma response.
+
+::: {.small-note}
+**Student data:** `wetland_amphibian_body_weight.csv`. [Plotting code](#gamma-data-plot-code).
+:::
+
+## Fitting the Gamma random-slope GLMM
+
+```{r}
+#| eval: false
+gamma_rs <- glmer(
+  body_weight ~ restored + water_depth + (water_depth | wetland),
+  family = Gamma(link = "log"), data = gamma_dat,
+  control = glmerControl(optimizer = "bobyqa")
+)
+```
+
+Restoration status is a wetland-level fixed effect. Water depth varies within
+wetlands, allowing its slope to vary among wetlands.
+
+## Gamma random-slope GLMM output
+
+```{r}
+summary(gamma_rs, correlation = FALSE)
+```
+
+::: {.small-note}
+The fixed coefficients are on the log-mean scale. The Random effects section
+reports among-wetland variation in both intercepts and water-depth slopes.
+:::
+
+## Interpreting the Gamma random-slope GLMM
+
+```{r}
+#| echo: false
+gamma_vc <- VarCorr(gamma_rs)$wetland
+gamma_results <- data.frame(
+  Quantity = c("Restoration coefficient", "Restored/unrestored mean ratio",
+               "Water-depth coefficient per metre", "Mean ratio per metre",
+               "Wetland intercept SD", "Wetland water-depth slope SD",
+               "Intercept-slope correlation"),
+  Value = c(fixef(gamma_rs)["restoredyes"], exp(fixef(gamma_rs)["restoredyes"]),
+            fixef(gamma_rs)["water_depth"], exp(fixef(gamma_rs)["water_depth"]),
+            attr(gamma_vc, "stddev")[1], attr(gamma_vc, "stddev")[2],
+            attr(gamma_vc, "correlation")[1, 2])
+)
+knitr::kable(gamma_results, digits = 2, row.names = FALSE)
+```
+
+For wetlands with the same restoration status and random-effect values, a
+one-metre increase in water depth multiplies expected amphibian body weight by
+about **`r round(exp(fixef(gamma_rs)["water_depth"]), 2)`**. The wetland-specific
+ratio also depends on that wetland's random slope.
+
+## Model-based wetland relationships {#gamma-model-relationships}
+
+```{r}
+#| echo: false
+#| fig-width: 10.2
+#| fig-height: 5.2
+#| out-width: "82%"
+plot(body_weight ~ water_depth, data = gamma_dat, pch = 19, cex = 0.55,
+     col = adjustcolor(ifelse(restored == "yes", cols[2], cols[1]), 0.08),
+     xlab = "Water depth (m)", ylab = "Amphibian body weight (g)")
+depth_grid <- seq(min(gamma_dat$water_depth), max(gamma_dat$water_depth), length.out = 100)
+wetland_coef <- coef(gamma_rs)$wetland
+for (j in levels(gamma_dat$wetland)) {
+  dd <- gamma_dat[gamma_dat$wetland == j, ]
+  is_restored <- dd$restored[1] == "yes"
+  eta_j <- wetland_coef[j, "(Intercept)"] +
+    wetland_coef[j, "water_depth"] * depth_grid +
+    fixef(gamma_rs)["restoredyes"] * is_restored
+  lines(depth_grid, exp(eta_j),
+        col = adjustcolor(if (is_restored) cols[2] else cols[1], 0.24), lwd = 1.2)
+}
+lines(depth_grid,
+      exp(fixef(gamma_rs)["(Intercept)"] + fixef(gamma_rs)["water_depth"] * depth_grid),
+      col = cols[1], lwd = 3)
+lines(depth_grid,
+      exp(fixef(gamma_rs)["(Intercept)"] + fixef(gamma_rs)["restoredyes"] +
+            fixef(gamma_rs)["water_depth"] * depth_grid),
+      col = cols[2], lwd = 3, lty = 2)
+legend("topleft", c("Unrestored fixed-effect mean", "Restored fixed-effect mean"),
+       col = cols[1:2], lwd = 3, lty = c(1, 2), bty = "n")
+```
+
+The thin lines show fitted relationships for sampled wetlands. The thick lines
+show the fixed-effect mean relationships for unrestored and restored wetlands.
+
+::: {.small-note}
+[Plotting code](#gamma-relationship-plot-code) is provided at the end of the deck.
+:::
+
+## Quick check: recover the simulated Gamma GLMM parameters
+
+Compare the [Gamma GLMM output](#gamma-random-slope-glmm-output) with the
+[data-generating code](#gamma-random-slope-data-generating-process).
+
+:::: {.columns}
+
+::: {.column width="56%"}
+**Fixed effects on the log scale**
+
+| Model term | Estimated | True value |
+|---|---:|---:|
+| Intercept | `r sprintf("%.2f", fixef(gamma_rs)["(Intercept)"])` | `r webexercises::fitb(log(18), width = 5, tol = 0.01)` |
+| Restoration effect | `r sprintf("%.2f", fixef(gamma_rs)["restoredyes"])` | `r webexercises::fitb(0.12, width = 5, tol = 0.001)` |
+| Water-depth effect per metre | `r sprintf("%.2f", fixef(gamma_rs)["water_depth"])` | `r webexercises::fitb(1.0, width = 5, tol = 0.001)` |
+:::
+
+::: {.column width="44%"}
+**Standard deviations**
+
+| Variation source | Estimated SD | True SD |
+|---|---:|---:|
+| Wetland intercept | `r sprintf("%.2f", attr(VarCorr(gamma_rs)$wetland, "stddev")["(Intercept)"])` | `r webexercises::fitb(0.25, width = 5, tol = 0.001)` |
+| Wetland slope | `r sprintf("%.2f", attr(VarCorr(gamma_rs)$wetland, "stddev")["water_depth"])` | `r webexercises::fitb(0.35, width = 5, tol = 0.001)` |
+| Gamma residual | `r sprintf("%.2f", sigma(gamma_rs))` | `r webexercises::fitb(1 / sqrt(10), width = 5, tol = 0.01)` |
+:::
+
+::::
+
+::: {.small-note}
+The true intercept is `log(18)`. With Gamma shape 10, the true residual SD on
+the model's dispersion scale is `1 / sqrt(10)`.
+:::
+
+## Gamma random-slope data-generating process
+
+```{r}
+#| eval: false
+set.seed(1821)
+d <- glmm_dat[rep(seq_len(nrow(glmm_dat)), each = 10),
+              c("wetland", "visit", "restored", "water_depth")]
+d$animal_within_visit <- rep(1:10, times = nrow(glmm_dat))
+b0 <- rnorm(42, 0, 0.25)
+b1 <- rnorm(42, 0, 0.35)
+eta <- log(18) + 0.12 * (d$restored == "yes") + 1.0 * d$water_depth +
+  b0[d$wetland] + b1[d$wetland] * d$water_depth
+mu <- exp(eta)
+d$body_weight <- rgamma(nrow(d), shape = 10, scale = mu / 10)
+```
+
+::: {.callout-note}
+Repeat the simulation while changing the number of wetlands, amphibians per
+visit and random-slope variation. Examine convergence and recovery of the
+fixed and random effects.
+:::
+
+# Generalized additive mixed models
+
+## GAMM structure
+
+A GAMM combines smooth mean structure with grouped dependence:
+
+::: {.model-equation}
+g(μ<sub>ij</sub>) = β<sub>0</sub> + f(x<sub>ij</sub>) + b<sub>j</sub>
+:::
+
+```{r}
+#| eval: false
+gam(response ~ treatment + s(time) + s(site, bs = "re"),
+    family = ..., method = "REML", data = d)
+```
+
+The smooth captures a nonlinear average relationship. The random effect captures
+group-specific deviations around that relationship.
+
+## Random effects in `mgcv` {#mgcv-random-effects}
+
+| Model term | Meaning |
+|---|---|
+| `s(time) + s(site, bs = "re")` | population smooth over time plus a random intercept for site |
+| `s(time) + s(site, x, bs = "re")` | population smooth over time plus a random slope for `x` within site |
+| `s(time, site, bs = "fs")` | factor-specific smooth trajectories |
+
+Random-effect smooths use penalties to estimate variance components. Factor
+smooths require enough repeated observations within each group.
+
+[The factor `by` formulation from the GAM lecture provides another way to fit factor-specific smooths. Compare the two formulations.](#factor-by-versus-fs)
+
+## GAMM case study: pond seasonality
+
+```{r}
+#| echo: false
+#| fig-width: 10.2
+#| fig-height: 5.2
+#| out-width: "82%"
+plot(chlorophyll ~ week, data = gamm_dat, pch = 19,
+     col = adjustcolor(ifelse(nutrient == "enriched", cols[2], cols[1]), 0.24),
+     xlab = "Week", ylab = "Chlorophyll concentration")
+legend("topleft", c("Ambient", "Enriched"), col = cols[1:2],
+       pch = 19, bty = "n")
+```
+
+Chlorophyll follows a nonlinear seasonal pattern. Repeated measurements within
+ponds share persistent pond conditions.
+
+::: {.small-note}
+**Student data:** `pond_chlorophyll_seasonality.csv`. [Plotting code](#gamm-data-plot-code).
+:::
+
+## Fitting the GAMM
+
+```{r}
+#| eval: false
+gamm_fit <- gam(
+  chlorophyll ~ nutrient + s(week, k = 8) + s(pond, bs = "re"),
+  method = "REML", data = gamm_dat
+)
+```
+
+## GAMM output
+
+```{r}
+summary(gamm_fit)
+```
+
+::: {.small-note}
+The parametric table reports the intercept and nutrient effect. The smooth-term
+table reports the estimated degrees of freedom and significance of the seasonal
+smooth and pond random effect.
+:::
+
+## Interpreting the GAMM
+
+```{r}
+#| echo: false
+gamm_sum <- summary(gamm_fit)
+gamm_results <- data.frame(
+  Quantity = c("Nutrient enrichment effect", "Week smooth edf",
+               "Deviance explained"),
+  Value = c(coef(gamm_fit)["nutrientenriched"],
+            gamm_sum$s.table["s(week)", "edf"], gamm_sum$dev.expl)
+)
+knitr::kable(gamm_results, digits = 2, row.names = FALSE)
+```
+
+## Population and pond predictions
+
+`predict.gam()` includes every fitted term by default.
+
+```{r}
+#| eval: false
+# Conditional prediction for sampled ponds
+predict(gamm_fit, newdata = new_d, type = "response")
+
+# Population smooth without pond deviations
+predict(gamm_fit, newdata = new_d, type = "response",
+        exclude = "s(pond)")
+```
+
+State whether predictions include estimated random effects. New, unseen groups
+need population-level predictions or an explicit assumption about group variation.
+
+## Fitted GAMM relationships {#gamm-fitted-plot}
+
+```{r}
+#| echo: false
+#| fig-width: 10.4
+#| fig-height: 5.4
+#| out-width: "84%"
+plot(chlorophyll ~ week, data = gamm_dat, pch = 19, cex = 0.55,
+     col = adjustcolor(cols[as.integer(gamm_dat$nutrient)], 0.10),
+     xlab = "Week", ylab = "Chlorophyll concentration")
+week_grid <- seq(min(gamm_dat$week), max(gamm_dat$week), length.out = 160)
+for (j in levels(gamm_dat$pond)) {
+  trt <- gamm_dat$nutrient[gamm_dat$pond == j][1]
+  nd <- data.frame(
+    nutrient = factor(trt, levels = levels(gamm_dat$nutrient)),
+    week = week_grid,
+    pond = factor(j, levels = levels(gamm_dat$pond))
+  )
+  lines(week_grid, predict(gamm_fit, nd, type = "response"),
+        col = adjustcolor(cols[as.integer(trt)], 0.28), lwd = 1.2)
+}
+for (trt in levels(gamm_dat$nutrient)) {
+  nd <- data.frame(
+    nutrient = factor(trt, levels = levels(gamm_dat$nutrient)),
+    week = week_grid,
+    pond = factor(levels(gamm_dat$pond)[1], levels = levels(gamm_dat$pond))
+  )
+  lines(week_grid,
+        predict(gamm_fit, nd, type = "response", exclude = "s(pond)"),
+        col = cols[match(trt, levels(gamm_dat$nutrient))],
+        lwd = 3, lty = if (trt == "enriched") 2 else 1)
+}
+legend("topleft", c("Ambient fixed-effect smooth", "Enriched fixed-effect smooth"),
+       col = cols[1:2], lwd = 3, lty = c(1, 2), bty = "n")
+```
+
+Thin lines include the estimated random intercept for each sampled pond. Thick
+lines show the fitted seasonal relationships with the pond effect set to zero.
+
+[Commented plotting code](#gamm-fitted-plot-code).
+
+## Quick check: recover the simulated GAMM parameters
+
+Compare the [GAMM output](#gamm-output) with the
+[data-generating code](#gamm-data-generating-process).
+
+:::: {.columns}
+
+::: {.column width="55%"}
+**Parametric coefficients**
+
+| Model term | Estimated | True value |
+|---|---:|---:|
+| Intercept: ambient ponds | `r sprintf("%.2f", coef(gamm_fit)["(Intercept)"])` | `r webexercises::fitb(7.0, width = 5, tol = 0.001)` |
+| Nutrient enrichment effect | `r sprintf("%.2f", coef(gamm_fit)["nutrientenriched"])` | `r webexercises::fitb(2.1, width = 5, tol = 0.001)` |
+:::
+
+::: {.column width="45%"}
+**Standard deviations**
+
+| Variation source | Estimated SD | True SD |
+|---|---:|---:|
+| Pond intercept | `r sprintf("%.2f", sqrt(summary(gamm_fit)$scale / gamm_fit$sp["s(pond)"]))` | `r webexercises::fitb(1.2, width = 5, tol = 0.001)` |
+| Residual error | `r sprintf("%.2f", sqrt(summary(gamm_fit)$scale))` | `r webexercises::fitb(0.9, width = 5, tol = 0.001)` |
+:::
+
+::::
+
+::: {.small-note}
+The spline estimates the seasonal function as a whole. Its basis coefficients do
+not correspond directly to the sine and cosine constants in the simulation code.
+:::
+
+## GAMM data-generating process
+
+```{r}
+#| eval: false
+set.seed(1820)
+d <- expand.grid(pond = factor(1:18), week = 1:24)
+d$nutrient <- factor(rep(rep(c("ambient", "enriched"), each = 9), times = 24))
+b0 <- rnorm(18, 0, 1.2)
+season <- 2.4 * sin((d$week - 4) / 24 * 2 * pi) +
+  0.8 * cos(d$week / 24 * 4 * pi)
+d$chlorophyll <- 7 + season + 2.1 * (d$nutrient == "enriched") +
+  b0[d$pond] + rnorm(nrow(d), 0, 0.9)
+```
+
+::: {.callout-note}
+Repeat the simulation with stronger pond differences, fewer weeks and a more
+complex seasonal curve. Examine smooth recovery and prediction error.
+:::
+
+# Design and specification
+
+## Nested and crossed effects
+
+When we have multiple factors, these can be crossed (easier to deal with!) or nested.
+
+In a crossed design all levels of one factor are present at all levels of the other. For example, the same observer can visit several sites. 
+
+A grouping factor is said to be **nested** when each lower-level unit belongs to one and only one higher-level unit. For example, each quadrat belongs to a single site
+and never occurs in another site.
+
+| Structure | Example | Formula fragment |
+|---|---|---|
+| Nested | quadrats within sites | `(1 | site/quadrat)` |
+| Crossed | observers visit several sites | `(1 | site) + (1 | observer)` |
+| Multiple membership | samples combine several sources | requires specialised structure |
+
+`(1 | site/quadrat)` expands to `(1 | site) + (1 | site:quadrat)`. The model
+therefore allows variation among sites and additional variation among quadrats
+within sites. You have seen before that later term. It is an interaction term.
+
+::: {.callout-note}
+You do not get to choose and pick regarding nesting and crossing.
+
+Nesting and crossing reflect/describe the sampling
+design.
+
+They are NOT interchangeable ways to improve model fit.
+:::
+
+
+## Random effects and correlation
+
+Random effects model shared deviations among observations in a group. Residual
+correlation models dependence that remains after those deviations.
+
+Examples of residual structure that may still need to be modelled include:
+
+- temporal autocorrelation among repeated measurements;
+- spatial correlation among nearby sites;
+- heterogeneous residual variance among treatments.
+
+A random intercept does not automatically remove every form of within-group dependence.
+
+## Choosing the model class
+
+| Mean and response structure | Model class |
+|---|---|
+| Gaussian response, linear mean, grouped data | LMM |
+| Non-Gaussian response, linear predictor, grouped data | GLMM |
+| Smooth mean relationship, grouped data | GAMM |
+
+First choose a plausible response family and mean structure. Then represent the
+dependence implied by the design.
+
+## Model specification workflow
+
+1. Identify the observational unit and grouping units.
+2. Separate predictors that vary among groups from those varying within groups.
+3. Choose the response family and link.
+4. Specify the fixed or smooth mean structure from the ecological question.
+5. Add a random-effects structure supported by replication.
+6. Check estimation, fit and predictive behaviour.
+
+## Centering within and among groups
+
+When a predictor is measured repeatedly within groups, its variation has two
+sources. For example, water depth differs among wetlands, but it can also change
+among visits to the same wetland.
+
+- **Among wetlands:** do wetlands with greater average water depth have different responses?
+- **Within a wetland:** when water is deeper than that wetland's own average, does the response change?
+
+```{r}
+#| eval: false
+d$x_group <- ave(d$x, d$group)
+d$x_within <- d$x - d$x_group
+lmer(y ~ x_group + x_within + (1 | group), data = d)
+```
+
+Here, `x_group` represents the wetland mean and `x_within` represents each
+observation's deviation from that mean. Without this separation, one coefficient
+may mix two ecologically different relationships.
+
+# Diagnostics and inference
+
+## What to diagnose
+
+| Component | Questions |
+|---|---|
+| Mean structure | Are important nonlinearities or interactions missing? |
+| Response distribution | Does the family represent conditional variation? |
+| Random effects | Is group variation supported and estimable? |
+| Residual dependence | Does temporal or spatial structure remain? |
+| Prediction | Does the model generalise to new observations or groups? |
+
+Diagnostics must match the fitted family and the intended use of the model.
+
+## LMM diagnostic plots {#lmm-diagnostic-plots}
+
+```{r}
+#| echo: false
+#| fig-width: 12
+#| fig-height: 4.6
+#| out-width: "96%"
+old_par <- par(mfrow = c(1, 3), mar = c(4.2, 4.2, 2.1, 0.8))
+lmm_res <- resid(lmm_rs)
+plot(fitted(lmm_rs), lmm_res, pch = 19,
+     col = adjustcolor(cols[1], 0.45),
+     xlab = "Fitted height gain", ylab = "Conditional residuals",
+     main = "Residuals versus fitted")
+abline(h = 0, lty = 2, col = cols[5], lwd = 2)
+qqnorm(lmm_res, pch = 19, col = adjustcolor(cols[1], 0.45),
+       main = "Residual normal Q-Q")
+qqline(lmm_res, col = cols[5], lwd = 2)
+plot_re <- ranef(lmm_rs)$plot[, "(Intercept)"]
+qqnorm(plot_re, pch = 19, col = adjustcolor(cols[3], 0.6),
+       main = "Plot-intercept Q-Q")
+qqline(plot_re, col = cols[5], lwd = 2)
+par(old_par)
+```
+
+Look for changing spread, systematic curvature and strong departures from the
+reference lines. These plots assess the Gaussian conditional residuals and the
+assumed distribution of the plot effects. [Plotting code](#lmm-diagnostic-code).
+
+## GLMM simulated-residual diagnostics {#glmm-diagnostic-plots}
+
+```{r}
+#| echo: false
+#| fig-width: 10.5
+#| fig-height: 4.8
+#| out-width: "88%"
+set.seed(1818)
+glmm_res <- DHARMa::simulateResiduals(glmm_fit, n = 500, plot = FALSE)
+old_par <- par(mfrow = c(1, 2), mar = c(4.2, 4.2, 2.1, 0.8))
+uniform_expected <- ppoints(length(glmm_res$scaledResiduals))
+plot(uniform_expected, sort(glmm_res$scaledResiduals), pch = 19,
+     col = adjustcolor(cols[1], 0.45),
+     xlab = "Expected uniform quantiles", ylab = "Observed residual quantiles",
+     main = "Uniform Q-Q")
+abline(0, 1, col = cols[5], lwd = 2)
+plot(glmm_res$fittedPredictedResponse, glmm_res$scaledResiduals, pch = 19,
+     col = adjustcolor(cols[2], 0.35),
+     xlab = "Predicted probability", ylab = "Scaled simulated residual",
+     main = "Residuals versus predicted")
+abline(h = 0.5, col = cols[5], lty = 2, lwd = 2)
+par(old_par)
+```
+
+For a binomial GLMM, ordinary Gaussian residual plots are inappropriate.
+`DHARMa` compares the observed response with responses simulated from the
+fitted model. Check uniformity, dispersion and patterns against fitted values
+or predictors. [Plotting code](#glmm-diagnostic-code).
+
+## GAMM diagnostic plots {#gamm-diagnostic-plots}
+
+```{r}
+#| echo: false
+#| fig-width: 12
+#| fig-height: 4.6
+#| out-width: "96%"
+old_par <- par(mfrow = c(1, 3), mar = c(4.2, 4.2, 2.1, 0.8))
+gamm_res <- residuals(gamm_fit, type = "deviance")
+plot(fitted(gamm_fit), gamm_res, pch = 19,
+     col = adjustcolor(cols[4], 0.4),
+     xlab = "Fitted chlorophyll", ylab = "Deviance residuals",
+     main = "Residuals versus fitted")
+abline(h = 0, lty = 2, col = cols[5], lwd = 2)
+qqnorm(gamm_res, pch = 19, col = adjustcolor(cols[4], 0.4),
+       main = "Residual normal Q-Q")
+qqline(gamm_res, col = cols[5], lwd = 2)
+example_pond <- levels(gamm_dat$pond)[1]
+pond_rows <- which(gamm_dat$pond == example_pond)
+pond_rows <- pond_rows[order(gamm_dat$week[pond_rows])]
+acf(gamm_res[pond_rows], main = "Example pond residual ACF", col = cols[1])
+par(old_par)
+```
+
+The residual plots assess spread and distribution. The autocorrelation plot
+asks whether dependence remains after the pond effect and seasonal smooth.
+`gam.check()` also checks whether the smooth basis dimension is adequate.
+[Plotting code](#gamm-diagnostic-code).
+
+## Singular fits
+
+A singular fit places one or more variance components near zero or estimates an
+extreme random-effect correlation.
+
+```{r}
+#| eval: false
+isSingular(model)
+VarCorr(model)
+```
+
+Possible causes include weak replication, an unnecessarily complex covariance
+structure or genuinely negligible group variation. Simplify with scientific justification.
+
+## Convergence warnings
+
+When a model warns about convergence:
+
+- verify data coding, scales and grouping factors;
+- inspect sparse combinations and separation;
+- rescale continuous predictors;
+- compare optimisers only after checking specification;
+- do not suppress the warning and proceed unchanged.
+
+Convergence is an estimation result, not a cosmetic software message.
+
+## Comparing mixed models
+
+The sampling design determines the core random-effects structure. Repeated
+observations from the same group remain dependent even if an information
+criterion favours a model that omits that grouping effect.
+
+- Retain grouping effects required by the design.
+- Consider random slopes or correlation parameters only when the scientific
+  question and within-group replication support them.
+- For Gaussian LMMs, compare fixed-effect structures using maximum likelihood,
+  then refit the chosen fixed-effect structure with REML.
+
+Model comparison can assess defensible refinements, but should not search freely
+among unrelated random-effects structures.
+
+## Prediction-based validation
+
+Random row-wise cross-validation will allocate observations from the same group in
+training and test sets. 
+
+This measures interpolation within known groups.
+
+To assess prediction for new groups, leave out entire groups:
+
+```{r}
+#| eval: false
+# Conceptual split
+train <- subset(d, site != held_out_site)
+test  <- subset(d, site == held_out_site)
+```
+
+The validation split must match the intended prediction target.
+
+# Synthesis
+
+## LMM, GLMM and GAMM comparison
+
+| Feature | LMM | GLMM | GAMM |
+|---|---|---|---|
+| Response | Gaussian | Gaussian or non-Gaussian | Gaussian or non-Gaussian |
+| Mean structure | linear predictor | linked linear predictor | linked smooth predictor |
+| Group dependence | random effects | random effects | random-effect smooths or mixed structure |
+| Typical function | `lmer()` | `glmer()` | `gam()` or `gamm()` |
+
+The model class follows the response scale, shape of the mean relationship and sampling design.
+
+## Reporting checklist
+
+Report:
+
+- observational and grouping units;
+- response family and link;
+- fixed effects or smooth terms;
+- random-effects structure and variance estimates;
+- estimation method and software;
+- diagnostics, uncertainty and prediction target.
+
+Give effects on an interpretable response scale when possible.
+
+## Take-home messages
+
+- Grouped data require a model that respects how observations were collected.
+- Random effects estimate variation among sampled groups and induce partial pooling.
+- Random slopes need within-group replication across the predictor.
+- LMMs, GLMMs and GAMMs differ in response and mean structure, not in the reason for grouping.
+- Conditional and population-level predictions answer different questions.
+- Complex random structures need design support and careful diagnostics.
+
+## Applied modelling challenge
+
+```{r}
+#| echo: false
+#| fig-width: 10.2
+#| fig-height: 4.8
+#| out-width: "80%"
+plot(eggs ~ water_depth_m, data = eggs_dat, pch = 19, cex = 0.72,
+     col = adjustcolor(cols[as.integer(eggs_dat$restored)], 0.24),
+     xlab = "Water depth (m)", ylab = "Number of eggs")
+legend("bottomright", c("Unrestored", "Restored"), col = cols[1:2],
+       pch = 19, bty = "n")
+```
+
+Researchers recorded the number of eggs laid by 10 female amphibians in each
+of 42 ponds. They measured water depth at each female's microhabitat, pond
+restoration status and chlorophyll concentration.
+
+::: {.small-note}
+**Student data:** [eggs.csv](eggs.csv). Each row represents one female amphibian.
+:::
+
+## Applied modelling challenge: analysis
+
+1. Draw the grouping structure and identify the observational unit.
+2. Select a response family and determine whether water depth needs a smooth.
+3. Fit a pond random-intercept model and compare it with a random-slope model.
+4. Assess whether chlorophyll concentration improves the model.
+5. Validate the selected model and interpret the restoration effect.
+6. Plot the fitted restoration-specific relationships over the observations.
+
+::: {.discussion}
+A strong analysis may retain the simpler random-effects structure. The data
+contain enough within-pond variation in depth to assess a random slope.
+:::
+
+# Extra Slides
+
+## Extra slides index
+
+| Example | Data plot code | Fitted relationships code |
+|---|---|---|
+| Forest-growth LMM | [observations](#lmm-data-plot-code) | [random intercept](#random-intercept-plot-code), [random slope](#random-slope-plot-code) |
+| Binomial GLMM | [observations](#binomial-data-plot-code) | [occurrence curves](#binomial-fitted-plot-code) |
+| Gamma GLMM | [observations](#gamma-data-plot-code) | [wetland relationships](#gamma-relationship-plot-code) |
+| Pond GAMM | [observations](#gamm-data-plot-code) | [seasonal relationships](#gamm-fitted-plot-code) |
+
+- **Diagnostic code:** [LMM](#lmm-diagnostic-code), [GLMM](#glmm-diagnostic-code) and [GAMM](#gamm-diagnostic-code)
+- **Additional topics:** [population-averaged effects and GEEs](#population-averaged-effects), [factor-specific smooths](#factor-by-versus-fs), and [LMM p-values](#lmm-p-values) with [example output](#lmm-p-value-output)
+- **Challenge answer key:** [data-generating code for `eggs.csv`](#eggs-data-generation)
+
+## Code for the forest-growth data plot {#lmm-data-plot-code}
+
+```{r}
+#| eval: false
+d <- read.csv("forest_growth_mixed_model.csv")
+d$plot <- factor(d$plot)
+cols <- c(control = "#0B7285", thinned = "#E07A2D")
+
+plot(height_gain ~ year, data = d, type = "n",
+     xlab = "Year", ylab = "Annual height gain")
+for (j in levels(d$plot)) {
+  dd <- d[d$plot == j, ]
+  trt <- dd$treatment[1]
+  lines(dd$year, dd$height_gain,
+        col = adjustcolor(cols[trt], 0.38),
+        lty = if (trt == "thinned") 2 else 1, lwd = 1.5)
+  points(dd$year, dd$height_gain,
+         col = adjustcolor(cols[trt], 0.22), pch = 19)
+}
+legend("topleft", c("Control", "Thinned"), col = cols,
+       lty = c(1, 2), lwd = 2.5, bty = "n")
+```
+
+## Code for the random-intercept fitted plot {#random-intercept-plot-code}
+
+```{r}
+#| eval: false
+# Draw the observed annual height gains with transparent treatment colours.
+plot(height_gain ~ year, data = lmm_dat, pch = 19, cex = 0.58,
+     col = adjustcolor(cols[as.integer(lmm_dat$treatment)], 0.13),
+     xlab = "Years since treatment", ylab = "Annual height gain")
+
+# Create a fine year grid for smooth fitted lines.
+z <- seq(min(lmm_dat$year), max(lmm_dat$year), length.out = 100)
+
+# Add one conditional fitted line for every sampled forest plot.
+for (j in levels(lmm_dat$plot)) {
+  # Keep the plot's treatment and include its estimated random intercept.
+  trt <- lmm_dat$treatment[lmm_dat$plot == j][1]
+  nd <- data.frame(
+    year = z,
+    treatment = factor(trt, levels = levels(lmm_dat$treatment)),
+    plot = factor(j, levels = levels(lmm_dat$plot))
+  )
+  lines(z, predict(lmm_ri, nd),
+        col = adjustcolor(cols[as.integer(trt)], 0.28),
+        lty = if (trt == "thinned") 2 else 1, lwd = 1.2)
+}
+
+# Add the fixed-effect mean relationship for each treatment.
+for (trt in levels(lmm_dat$treatment)) {
+  nd <- data.frame(
+    year = z,
+    treatment = factor(trt, levels = levels(lmm_dat$treatment)),
+    plot = factor(levels(lmm_dat$plot)[1], levels = levels(lmm_dat$plot))
+  )
+  # re.form = NA excludes the estimated plot random intercepts.
+  lines(z, predict(lmm_ri, nd, re.form = NA),
+        col = cols[match(trt, levels(lmm_dat$treatment))],
+        lty = if (trt == "thinned") 2 else 1, lwd = 3)
+}
+
+# Label the two fixed-effect mean relationships.
+legend("topleft", c("Control fixed-effect mean", "Thinned fixed-effect mean"),
+       col = cols[1:2], lty = c(1, 2), lwd = 3, bty = "n")
+```
+
+[Return to the random-intercept fitted plot](#random-intercept-fitted-plot).
+
+## Code for the random-slope fitted plot {#random-slope-plot-code}
+
+```{r}
+#| eval: false
+# Draw the observed annual height gains with transparent treatment colours.
+plot(height_gain ~ year, data = lmm_dat, pch = 19, cex = 0.58,
+     col = adjustcolor(cols[as.integer(lmm_dat$treatment)], 0.13),
+     xlab = "Years since treatment", ylab = "Annual height gain")
+
+# Create a fine year grid for smooth fitted lines.
+z <- seq(min(lmm_dat$year), max(lmm_dat$year), length.out = 100)
+
+# Add one conditional fitted line for every sampled forest plot.
+for (j in levels(lmm_dat$plot)) {
+  # Keep the plot's treatment and include its random intercept and slope.
+  trt <- lmm_dat$treatment[lmm_dat$plot == j][1]
+  nd <- data.frame(
+    year = z,
+    treatment = factor(trt, levels = levels(lmm_dat$treatment)),
+    plot = factor(j, levels = levels(lmm_dat$plot))
+  )
+  lines(z, predict(lmm_rs, nd),
+        col = adjustcolor(cols[as.integer(trt)], 0.28),
+        lty = if (trt == "thinned") 2 else 1, lwd = 1.2)
+}
+
+# Add the fixed-effect mean relationship for each treatment.
+for (trt in levels(lmm_dat$treatment)) {
+  nd <- data.frame(
+    year = z,
+    treatment = factor(trt, levels = levels(lmm_dat$treatment)),
+    plot = factor(levels(lmm_dat$plot)[1], levels = levels(lmm_dat$plot))
+  )
+  # re.form = NA excludes the estimated plot random intercepts and slopes.
+  lines(z, predict(lmm_rs, nd, re.form = NA),
+        col = cols[match(trt, levels(lmm_dat$treatment))],
+        lty = if (trt == "thinned") 2 else 1, lwd = 3)
+}
+
+# Label the two fixed-effect mean relationships.
+legend("topleft", c("Control fixed-effect mean", "Thinned fixed-effect mean"),
+       col = cols[1:2], lty = c(1, 2), lwd = 3, bty = "n")
+```
+
+[Return to the random-slope fitted plot](#random-slope-fitted-plot).
+
+## Code for the binomial GLMM data plot {#binomial-data-plot-code}
+
+```{r}
+#| eval: false
+# Calculate the observed occurrence proportion for every wetland.
+wet_rates <- aggregate(present ~ wetland + restored, glmm_dat, mean)
+
+# Show the wetland-level proportions by restoration category.
+stripchart(present ~ restored, data = wet_rates, vertical = TRUE,
+           method = "jitter", pch = 19,
+           col = adjustcolor(c("#0B7285", "#E07A2D"), 0.7),
+           xlab = "Restoration",
+           ylab = "Observed amphibian occurrence proportion")
+```
+
+[Return to the binomial GLMM data plot](#glmm-case-study-wetland-amphibian-occurrence).
+
+## Code for the binomial fitted curves {#binomial-fitted-plot-code}
+
+```{r}
+#| eval: false
+# Draw the observed binary responses with slight vertical jitter.
+set.seed(2428)
+cols <- c(no = "#0B7285", yes = "#E07A2D")
+plot(glmm_dat$water_depth, jitter(glmm_dat$present, amount = 0.035),
+     pch = 19, cex = 0.65,
+     col = adjustcolor(cols[glmm_dat$restored], 0.22),
+     xlab = "Water depth (m)", ylab = "Amphibian presence")
+
+# Create a prediction grid across the observed depth range.
+z <- seq(min(glmm_dat$water_depth), max(glmm_dat$water_depth), length.out = 150)
+
+# Add one conditional fitted curve for every sampled wetland.
+for (j in levels(glmm_dat$wetland)) {
+  # Restoration is constant within each wetland. predict() includes that
+  # wetland's estimated random intercept by default.
+  trt <- glmm_dat$restored[glmm_dat$wetland == j][1]
+  nd <- data.frame(
+    restored = factor(trt, levels = levels(glmm_dat$restored)),
+    water_depth = z,
+    wetland = factor(j, levels = levels(glmm_dat$wetland))
+  )
+  lines(z, predict(glmm_fit, nd, type = "response"),
+        col = adjustcolor(cols[trt], 0.18),
+        lty = if (trt == "yes") 2 else 1, lwd = 1.1)
+}
+
+# Add the fixed-effect relationship for each restoration category.
+for (trt in levels(glmm_dat$restored)) {
+  nd <- data.frame(
+    restored = factor(trt, levels = levels(glmm_dat$restored)),
+    water_depth = z,
+    wetland = factor(levels(glmm_dat$wetland)[1],
+                     levels = levels(glmm_dat$wetland))
+  )
+  # re.form = NA sets the wetland random effect to zero.
+  lines(z, predict(glmm_fit, nd, type = "response", re.form = NA),
+        col = cols[trt], lwd = 4, lty = if (trt == "yes") 2 else 1)
+}
+legend("topleft", c("Unrestored", "Restored"), col = cols,
+       lwd = 4, lty = c(1, 2), bty = "n")
+```
+
+[Return to the fitted occurrence curves](#conditional-fitted-occurrence-curves).
+
+## Code for the Gamma GLMM data plot {#gamma-data-plot-code}
+
+```{r}
+#| eval: false
+# Show the observed body weights without adding model-based lines.
+cols <- c(no = "#0B7285", yes = "#E07A2D")
+plot(body_weight ~ water_depth, data = gamma_dat, pch = 19, cex = 0.65,
+     col = adjustcolor(cols[restored], 0.10),
+     xlab = "Water depth (m)", ylab = "Amphibian body weight (g)")
+legend("topleft", c("Unrestored wetlands", "Restored wetlands"),
+       col = cols, pch = 19, bty = "n")
+```
+
+[Return to the Gamma GLMM data plot](#gamma-random-slope-case-study-amphibian-body-weight).
+
+## Code for the Gamma fitted relationships {#gamma-relationship-plot-code}
+
+```{r}
+#| eval: false
+# Draw observed weights and define a prediction grid.
+d <- gamma_dat
+m <- gamma_rs
+cols <- c(no = "#0B7285", yes = "#E07A2D")
+z <- seq(min(d$water_depth), max(d$water_depth), length.out = 100)
+plot(body_weight ~ water_depth, data = d, pch = 19, cex = 0.55,
+     col = adjustcolor(cols[d$restored], 0.08),
+     xlab = "Water depth (m)", ylab = "Amphibian body weight (g)")
+
+# Add a conditional fitted line for every sampled wetland.
+for (j in levels(d$wetland)) {
+  trt <- d$restored[d$wetland == j][1]
+  nd <- data.frame(restored = factor(trt, levels = levels(d$restored)),
+                   water_depth = z,
+                   wetland = factor(j, levels = levels(d$wetland)))
+  lines(z, predict(m, nd, type = "response"),
+        col = adjustcolor(cols[trt], 0.24), lwd = 1.2)
+}
+
+# Add the fixed-effect relationship for each restoration category.
+for (trt in levels(d$restored)) {
+  nd <- data.frame(restored = factor(trt, levels = levels(d$restored)),
+                   water_depth = z,
+                   wetland = factor(levels(d$wetland)[1],
+                                    levels = levels(d$wetland)))
+  lines(z, predict(m, nd, type = "response", re.form = NA),
+        col = cols[trt], lwd = 3, lty = if (trt == "yes") 2 else 1)
+}
+legend("topleft", c("Unrestored fixed-effect mean", "Restored fixed-effect mean"),
+       col = cols, lwd = 3, lty = c(1, 2), bty = "n")
+```
+
+[Return to the Gamma fitted relationships](#gamma-model-relationships).
+
+## Code for the GAMM data plot {#gamm-data-plot-code}
+
+```{r}
+#| eval: false
+# Draw the observed chlorophyll measurements.
+cols <- c(ambient = "#0B7285", enriched = "#E07A2D")
+plot(chlorophyll ~ week, data = gamm_dat, pch = 19,
+     col = adjustcolor(cols[nutrient], 0.24),
+     xlab = "Week", ylab = "Chlorophyll concentration")
+legend("topleft", c("Ambient", "Enriched"), col = cols,
+       pch = 19, bty = "n")
+```
+
+[Return to the GAMM data plot](#gamm-case-study-pond-seasonality).
+
+## Code for the fitted GAMM relationships {#gamm-fitted-plot-code}
+
+```{r}
+#| eval: false
+# Draw the observations and define a weekly prediction grid.
+cols <- c(ambient = "#0B7285", enriched = "#E07A2D")
+plot(chlorophyll ~ week, data = gamm_dat, pch = 19, cex = 0.55,
+     col = adjustcolor(cols[nutrient], 0.10),
+     xlab = "Week", ylab = "Chlorophyll concentration")
+z <- seq(min(gamm_dat$week), max(gamm_dat$week), length.out = 160)
+
+# Add conditional fitted relationships for the sampled ponds.
+for (j in levels(gamm_dat$pond)) {
+  trt <- gamm_dat$nutrient[gamm_dat$pond == j][1]
+  nd <- data.frame(nutrient = factor(trt, levels = levels(gamm_dat$nutrient)),
+                   week = z,
+                   pond = factor(j, levels = levels(gamm_dat$pond)))
+  lines(z, predict(gamm_fit, nd, type = "response"),
+        col = adjustcolor(cols[trt], 0.28), lwd = 1.2)
+}
+
+# Add fixed-effect smooths with the pond random effect set to zero.
+for (trt in levels(gamm_dat$nutrient)) {
+  nd <- data.frame(nutrient = factor(trt, levels = levels(gamm_dat$nutrient)),
+                   week = z,
+                   pond = factor(levels(gamm_dat$pond)[1],
+                                 levels = levels(gamm_dat$pond)))
+  lines(z, predict(gamm_fit, nd, type = "response", exclude = "s(pond)"),
+        col = cols[trt], lwd = 3,
+        lty = if (trt == "enriched") 2 else 1)
+}
+legend("topleft", c("Ambient fixed-effect smooth", "Enriched fixed-effect smooth"),
+       col = cols, lwd = 3, lty = c(1, 2), bty = "n")
+```
+
+[Return to the fitted GAMM relationships](#gamm-fitted-plot).
+
+## Code for the LMM diagnostic plots {#lmm-diagnostic-code}
+
+```{r}
+#| eval: false
+# Store the conditional residuals from the random-slope LMM.
+lmm_res <- resid(lmm_rs)
+
+# Place three diagnostic plots in one row.
+par(mfrow = c(1, 3))
+
+# Check for curvature and changing residual spread across fitted values.
+plot(fitted(lmm_rs), lmm_res,
+     xlab = "Fitted height gain", ylab = "Conditional residuals")
+abline(h = 0, lty = 2)
+
+# Check the Gaussian assumption for the conditional residuals.
+qqnorm(lmm_res, main = "Residual normal Q-Q")
+qqline(lmm_res)
+
+# Check the assumed Gaussian distribution of plot random intercepts.
+plot_re <- ranef(lmm_rs)$plot[, "(Intercept)"]
+qqnorm(plot_re, main = "Plot-intercept Q-Q")
+qqline(plot_re)
+```
+
+[Return to the LMM diagnostic plots](#lmm-diagnostic-plots).
+
+## Code for the GLMM diagnostic plots {#glmm-diagnostic-code}
+
+```{r}
+#| eval: false
+# Make the simulation reproducible.
+set.seed(1818)
+
+# Simulate responses from the fitted binomial GLMM and convert them to
+# scaled residuals that should follow a uniform distribution under the model.
+glmm_res <- DHARMa::simulateResiduals(
+  fittedModel = glmm_fit,
+  n = 500,
+  plot = FALSE
+)
+
+# Draw the two core diagnostics with base R.
+par(mfrow = c(1, 2))
+
+# Under a well-fitting model, observed residual quantiles should follow the
+# expected uniform quantiles and stay close to the diagonal reference line.
+uniform_expected <- ppoints(length(glmm_res$scaledResiduals))
+plot(uniform_expected, sort(glmm_res$scaledResiduals),
+     xlab = "Expected uniform quantiles",
+     ylab = "Observed residual quantiles")
+abline(0, 1, lty = 2)
+
+# Check whether residuals change systematically with predicted probability.
+plot(glmm_res$fittedPredictedResponse, glmm_res$scaledResiduals,
+     xlab = "Predicted probability",
+     ylab = "Scaled simulated residual")
+abline(h = 0.5, lty = 2)
+
+# Run focused tests when the plots suggest a possible problem.
+DHARMa::testUniformity(glmm_res)
+DHARMa::testDispersion(glmm_res)
+DHARMa::testZeroInflation(glmm_res)
+
+# Check residual patterns against an ecologically important predictor.
+DHARMa::plotResiduals(glmm_res, glmm_dat$water_depth)
+```
+
+[Return to the GLMM diagnostic plots](#glmm-diagnostic-plots).
+
+## Code for the GAMM diagnostic plots {#gamm-diagnostic-code}
+
+```{r}
+#| eval: false
+# Extract deviance residuals from the fitted GAMM.
+gamm_res <- residuals(gamm_fit, type = "deviance")
+
+# Place three diagnostic plots in one row.
+par(mfrow = c(1, 3))
+
+# Check for changing spread or missing mean structure.
+plot(fitted(gamm_fit), gamm_res,
+     xlab = "Fitted chlorophyll", ylab = "Deviance residuals")
+abline(h = 0, lty = 2)
+
+# Check the residual distribution.
+qqnorm(gamm_res, main = "Residual normal Q-Q")
+qqline(gamm_res)
+
+# Examine temporal residual correlation within one example pond.
+example_pond <- levels(gamm_dat$pond)[1]
+pond_rows <- which(gamm_dat$pond == example_pond)
+pond_rows <- pond_rows[order(gamm_dat$week[pond_rows])]
+acf(gamm_res[pond_rows], main = "Example pond residual ACF")
+
+# Check residual diagnostics and whether each smooth has a large enough basis.
+gam.check(gamm_fit)
+```
+
+[Return to the GAMM diagnostic plots](#gamm-diagnostic-plots).
+
+## Optional: population-averaged effects and GEEs {#population-averaged-effects}
+
+A population-averaged effect describes the average response across the
+population of wetlands rather than conditioning on one value of the wetland
+random effect.
+
+| Approach | Effect estimated | Dependence represented by |
+|---|---|---|
+| GLMM | conditional effect | random effects |
+| Marginalised GLMM predictions | average predicted probabilities across the random-effect distribution | fitted random-effects distribution |
+| GEE | population-averaged effect directly | working correlation and robust standard errors |
+
+For a logistic GLMM, `exp(β)` is not the population-averaged odds ratio. That
+effect must be derived by averaging predicted probabilities over the random
+effects. A GEE, for example with `geepack::geeglm()`, targets the
+population-averaged relationship directly.
+
+::: {.callout-tip title="Further reading"}
+[Fieberg et al. (2009), *Regression modelling of correlated data in ecology: subject-specific and population averaged response patterns*](https://doi.org/10.1111/j.1365-2664.2009.01692.x)
+
+[Pekár and Brabec (2018), *Generalized estimating equations: a pragmatic and flexible approach to the marginal GLM modelling of correlated data in the behavioural sciences*](https://doi.org/10.1111/eth.12713)
+:::
+
+## Factor-specific smooths: `by` and `"fs"` {#factor-by-versus-fs}
+
+The factor `by` formulation introduced in the GAM lecture fits a separate
+centred smooth for each site:
+
+```r
+response ~ site + s(time, by = site)
+```
+
+The parametric `site` term estimates differences among site means. By default,
+each site-specific smooth has its own smoothing parameter. Adding `id = 1`
+forces them to share one.
+
+The factor-smooth interaction treats the site curves as random smooths:
+
+```r
+response ~ s(time) + s(time, site, bs = "fs")
+```
+
+The site curves share a smoothing parameter and receive a full penalty, so the
+model can shrink weakly supported curves. This structure is useful when sites
+represent a sample from a larger population and information should be shared
+among them.
+
+[Revisit factor-specific `by` smooths in the GAM lecture](../Aula%2016_17/glm_gam_introduction.html#/factor-specific-smooths).
+
+[Return to random effects in `mgcv`](#mgcv-random-effects).
+
+::: {.callout-tip title="Further reading"}
+[Pedersen et al. (2019), *Hierarchical generalized additive models in ecology: an introduction with mgcv*](https://doi.org/10.7717/peerj.6876).
+:::
+
+## Data-generating code for `eggs.csv` {#eggs-data-generation}
+
+```{r}
+#| eval: false
+set.seed(1822)
+n_pond <- 42
+n_female <- 10
+d <- expand.grid(pond = factor(seq_len(n_pond)),
+                 amphibian = seq_len(n_female))
+d$restored <- factor(rep(rep(c("no", "yes"), each = n_pond / 2),
+                         times = n_female))
+
+# Give females different microhabitat depths within each pond.
+pond_depth <- runif(n_pond, 0.18, 0.82)
+d$water_depth_m <- pmin(0.95, pmax(0.05,
+  pond_depth[d$pond] + rnorm(nrow(d), 0, 0.10)))
+
+# Chlorophyll varies but does not enter the egg-count model.
+pond_chl <- rnorm(n_pond, 18, 4)
+d$chlorophyll_ug_L <- pmax(2,
+  pond_chl[d$pond] + rnorm(nrow(d), 0, 2.5))
+
+# Egg counts follow a saturating depth effect and random pond intercepts.
+b0 <- rnorm(n_pond, 0, 0.45)
+f_depth <- 1.65 * (1 - exp(-4 * d$water_depth_m))
+eta <- 0.65 + f_depth + 0.38 * (d$restored == "yes") + b0[d$pond]
+d$eggs <- rpois(nrow(d), exp(eta))
+
+d$water_depth_m <- round(d$water_depth_m, 3)
+d$chlorophyll_ug_L <- round(d$chlorophyll_ug_L, 2)
+write.csv(d, "eggs.csv", row.names = FALSE)
+```
+
+## Optional: p-values for LMM fixed effects {#lmm-p-values}
+
+`lme4::summary()` reports estimates, standard errors and *t* statistics, but no
+default fixed-effect p-values. In an LMM, the appropriate denominator degrees
+of freedom are not generally known exactly. They depend on the grouping
+structure, balance and estimated variance components.
+
+One common option is the `lmerTest` package:
+
+```{r}
+#| eval: false
+library(lmerTest)
+
+fit_p <- lmer(
+  height_gain ~ year * treatment + (year | plot), data = lmm_dat
+)
+summary(fit_p)                         # Satterthwaite approximation
+anova(fit_p, ddf = "Kenward-Roger")   # approximate tests for model terms
+```
+
+::: {.callout-warning}
+These are approximate finite-sample tests. Results can be sensitive when there
+are few groups, severe imbalance, weakly identified variance components or a
+singular fit. Specify the scientific contrast before testing, and do not select
+the random-effects structure by repeatedly removing terms with large p-values.
+Report estimates, confidence intervals, variance components and diagnostics as
+the main evidence. Parametric bootstrap or likelihood-based comparisons may be
+useful for carefully specified hypotheses.
+:::
+
+## Example LMM p-value output {#lmm-p-value-output}
+
+```{r}
+#| include: false
+fit_p <- lmerTest::lmer(
+  height_gain ~ year * treatment + (year | plot), data = lmm_dat
+)
+sat_tab <- coef(summary(fit_p))[, c("Estimate", "Std. Error", "df",
+                                     "t value", "Pr(>|t|)")]
+kr_tab <- anova(fit_p, ddf = "Kenward-Roger")
+```
+
+:::: {.columns}
+
+::: {.column width="56%"}
+**Satterthwaite tests for coefficients**
+
+```{r}
+#| echo: false
+knitr::kable(sat_tab, digits = 3)
+```
+:::
+
+::: {.column width="44%"}
+**Kenward–Roger tests for model terms**
+
+```{r}
+#| echo: false
+knitr::kable(kr_tab, digits = 3)
+```
+:::
+
+::::
+
+::: {.small-note}
+Here, every model term has one degree of freedom, so each coefficient test and
+its corresponding term test are equivalent: *F* = *t*². The Satterthwaite and
+Kenward–Roger approximations also give similar denominator degrees of freedom,
+so the p-values agree to three decimal places. The distinction matters when one
+term contains several coefficients, such as a factor with more than two levels.
+:::
+

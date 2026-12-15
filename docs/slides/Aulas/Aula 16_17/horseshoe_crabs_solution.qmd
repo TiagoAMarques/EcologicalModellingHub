@@ -1,0 +1,372 @@
+---
+title: "Solution 1: horseshoe-crab satellite males"
+subtitle: "From a linear model to a validated count model"
+author: "Ecological Modelling"
+date: today
+date-format: "D MMMM YYYY"
+format:
+  html:
+    theme: [default, solutions-report.scss]
+    toc: true
+    toc-depth: 3
+    number-sections: true
+    code-fold: true
+    code-summary: "Show R code"
+    code-tools: true
+    embed-resources: true
+    df-print: paged
+execute:
+  warning: false
+  message: false
+  echo: true
+editor: source
+---
+
+```{r}
+#| label: setup
+#| include: false
+options(width = 95, scipen = 3)
+library(MASS)
+library(mgcv)
+library(knitr)
+
+crabs <- read.csv("horseshoe_crabs.csv")
+crabs$color <- factor(crabs$color,
+  levels = c("light medium", "medium", "dark medium", "dark"))
+crabs$spine <- factor(crabs$spine,
+  levels = c("both good", "one worn or broken", "both worn or broken"))
+
+rmse <- function(y, p) sqrt(mean((y - p)^2))
+mae <- function(y, p) mean(abs(y - p))
+
+set.seed(1601)
+```
+
+## The ecological question
+
+The response is the number of unattached satellite males surrounding each of
+173 nesting female horseshoe crabs. We ask:
+
+> Which measured characteristics of a female are associated with the expected
+> number of satellite males, and how well does the selected model predict a new
+> female drawn from the same population?
+
+This is an observational study. The models estimate conditional associations,
+not causal effects of body size, colour or spine condition.
+
+```{r}
+#| label: inspect-data
+str(crabs)
+summary(crabs)
+```
+
+## Exploration and representation
+
+```{r}
+#| label: exploratory-plots
+#| fig-width: 10
+#| fig-height: 4.4
+#| fig-cap: "Satellite counts and their relationships with female width and weight."
+par(mfrow = c(1, 3), mar = c(4.2, 4.2, 1.2, 0.7), bty = "l")
+hist(crabs$satell, breaks = seq(-0.5, 15.5, 1), col = "#0B7285",
+     border = "white", xlab = "Satellite males", main = "")
+plot(crabs$width, jitter(crabs$satell, 0.12), pch = 16,
+     col = adjustcolor("#0B7285", 0.45), xlab = "Width (cm)",
+     ylab = "Satellite males")
+plot(crabs$weight_kg, jitter(crabs$satell, 0.12), pch = 16,
+     col = adjustcolor("#E07A2D", 0.45), xlab = "Weight (kg)",
+     ylab = "Satellite males")
+par(mfrow = c(1, 1))
+```
+
+There are `r sum(crabs$satell == 0)` zeros, the distribution is right-skewed,
+and the variance (`r round(var(crabs$satell), 2)`) exceeds the mean
+(`r round(mean(crabs$satell), 2)`). Width and weight are strongly related:
+
+```{r}
+cor(crabs$width, crabs$weight_kg)
+```
+
+Putting both size measures into the same model asks for the effect of width
+while holding weight fixed, and vice versa. That is not the clearest primary
+ecological comparison. We therefore compare width and weight as alternative
+representations of female size.
+
+## Why the linear model is only a baseline
+
+```{r}
+lm_weight <- lm(satell ~ weight_kg, data = crabs)
+summary(lm_weight)
+```
+
+```{r}
+#| label: lm-diagnostics
+#| fig-width: 9
+#| fig-height: 4
+par(mfrow = c(1, 2), bty = "l")
+plot(fitted(lm_weight), residuals(lm_weight), pch = 16,
+     col = adjustcolor("#0B7285", 0.5), xlab = "Fitted count",
+     ylab = "Residual")
+abline(h = 0, lty = 2)
+qqnorm(residuals(lm_weight), pch = 16,
+       col = adjustcolor("#0B7285", 0.5))
+qqline(residuals(lm_weight), col = "#E07A2D", lwd = 2)
+par(mfrow = c(1, 1))
+```
+
+The LM is useful as a familiar benchmark, but it treats integer counts as
+Gaussian, assumes constant residual variance, and can produce negative expected
+counts when extrapolated. Its residual distribution is also poorly matched to
+the many zeros and long right tail.
+
+## Candidate count models
+
+We use a log link so that fitted means remain positive. The candidate set was
+defined before selecting a model:
+
+```{r}
+pois_width <- glm(satell ~ width, family = poisson, data = crabs)
+pois_weight <- glm(satell ~ weight_kg, family = poisson, data = crabs)
+
+nb_null <- glm.nb(satell ~ 1, data = crabs)
+nb_width <- glm.nb(satell ~ width, data = crabs)
+nb_weight <- glm.nb(satell ~ weight_kg, data = crabs)
+nb_width_traits <- glm.nb(satell ~ width + color + spine, data = crabs)
+nb_weight_traits <- glm.nb(satell ~ weight_kg + color + spine, data = crabs)
+nb_both_traits <- glm.nb(
+  satell ~ width + weight_kg + color + spine, data = crabs)
+
+nb_gam <- gam(satell ~ s(weight_kg, k = 6), family = nb(),
+              method = "ML", data = crabs)
+```
+
+### Poisson variance check
+
+```{r}
+poisson_dispersion <- sum(residuals(pois_weight, type = "pearson")^2) /
+  df.residual(pois_weight)
+poisson_dispersion
+```
+
+The ratio is far above one. The conditional variation is much larger than the
+Poisson mean–variance assumption permits, so Poisson standard errors and
+prediction intervals would be too narrow. A negative-binomial model estimates
+an additional dispersion parameter.
+
+## Model selection
+
+```{r}
+#| label: aic-table
+models <- list(
+  "NB: intercept only" = nb_null,
+  "NB: width" = nb_width,
+  "NB: weight" = nb_weight,
+  "NB: width + colour + spine" = nb_width_traits,
+  "NB: weight + colour + spine" = nb_weight_traits,
+  "NB: width + weight + colour + spine" = nb_both_traits,
+  "NB GAM: smooth weight" = nb_gam
+)
+
+aic_tab <- data.frame(
+  Model = names(models),
+  K = sapply(models, function(m) attr(logLik(m), "df")),
+  AIC = sapply(models, AIC),
+  row.names = NULL
+)
+aic_tab$delta_AIC <- aic_tab$AIC - min(aic_tab$AIC)
+aic_tab$weight <- exp(-0.5 * aic_tab$delta_AIC)
+aic_tab$weight <- aic_tab$weight / sum(aic_tab$weight)
+aic_tab <- aic_tab[order(aic_tab$AIC), ]
+aic_tab[, 2:5] <- round(aic_tab[, 2:5], 3)
+kable(aic_tab, align = c("l", "r", "r", "r", "r"))
+```
+
+The weight-only negative-binomial GLM has the smallest AIC. Width is a plausible
+alternative, but colour and spine condition do not earn their additional
+parameters here. The GAM collapses to an almost linear effect:
+
+```{r}
+summary(nb_gam)$s.table
+```
+
+An effective degrees of freedom close to one means the data do not support a
+curved weight effect. This is an example where fitting a GAM is informative but
+retaining it is unnecessary.
+
+::: {.callout-important}
+We select the weight-only negative-binomial GLM. The decision combines the
+count scale, the failed Poisson variance assumption, AIC, parsimony and the
+absence of supported curvature.
+:::
+
+## Interpretation on the response scale
+
+```{r}
+summary(nb_weight)
+exp(coef(nb_weight))
+exp(confint(nb_weight))
+```
+
+Holding nothing else constant—because this is the one-predictor model—a 1 kg
+increase in female weight multiplies the expected number of satellite males by
+`r round(exp(coef(nb_weight)["weight_kg"]), 2)` (95% profile-likelihood interval
+`r paste(round(exp(confint(nb_weight)["weight_kg", ]), 2), collapse = " to ")`).
+This is a multiplicative association, not a claim that increasing a crab's
+weight would cause that change.
+
+```{r}
+#| label: fitted-relationship
+#| fig-width: 8
+#| fig-height: 5
+nd <- data.frame(weight_kg = seq(min(crabs$weight_kg), max(crabs$weight_kg),
+                                 length.out = 250))
+pr <- predict(nb_weight, nd, type = "link", se.fit = TRUE)
+plot(crabs$weight_kg, jitter(crabs$satell, 0.12), pch = 16,
+     col = adjustcolor("#0B7285", 0.38), xlab = "Female weight (kg)",
+     ylab = "Expected satellite males", bty = "l")
+polygon(c(nd$weight_kg, rev(nd$weight_kg)),
+        c(exp(pr$fit - 1.96 * pr$se.fit), rev(exp(pr$fit + 1.96 * pr$se.fit))),
+        col = adjustcolor("#E07A2D", 0.20), border = NA)
+lines(nd$weight_kg, exp(pr$fit), col = "#E07A2D", lwd = 4)
+```
+
+The ribbon is uncertainty in the estimated conditional mean, not a prediction
+interval for an individual female count.
+
+## Residual diagnostics
+
+Randomized quantile residuals respect the discrete response. Under a well-fitting
+count distribution they should be approximately standard normal without a trend
+against fitted values.
+
+```{r}
+#| label: nb-diagnostics
+#| fig-width: 10
+#| fig-height: 8
+set.seed(1602)
+mu <- fitted(nb_weight)
+size <- nb_weight$theta
+p_lo <- pnbinom(crabs$satell - 1, mu = mu, size = size)
+p_hi <- pnbinom(crabs$satell, mu = mu, size = size)
+rq <- qnorm(runif(nrow(crabs), p_lo, p_hi))
+
+par(mfrow = c(2, 2), mar = c(4.2, 4.2, 1.8, 0.7), bty = "l")
+plot(mu, rq, pch = 16, col = adjustcolor("#0B7285", 0.5),
+     xlab = "Fitted mean", ylab = "Randomized quantile residual")
+abline(h = 0, lty = 2)
+lines(lowess(mu, rq), col = "#E07A2D", lwd = 2)
+qqnorm(rq, pch = 16, col = adjustcolor("#0B7285", 0.5))
+qqline(rq, col = "#E07A2D", lwd = 2)
+plot(mu, sqrt(abs(rq)), pch = 16, col = adjustcolor("#0B7285", 0.5),
+     xlab = "Fitted mean", ylab = expression(sqrt("|residual|")))
+lines(lowess(mu, sqrt(abs(rq))), col = "#E07A2D", lwd = 2)
+plot(cooks.distance(nb_weight), type = "h", col = "#0B7285",
+     xlab = "Female", ylab = "Cook's distance")
+par(mfrow = c(1, 1))
+```
+
+The diagnostics are not perfect—ecological count data rarely are—but they no
+longer show the strong distributional mismatch of the Gaussian or Poisson
+models. Influential observations should be checked for data errors and their
+effect reported, not automatically deleted.
+
+## Out-of-sample validation
+
+We use 20 repeats of 10-fold cross-validation. Every prediction is for a crab
+that was not used to fit that fold's model. RMSE and MAE measure count error;
+mean negative log score rewards an entire predictive distribution that assigns
+high probability to the observed count.
+
+```{r}
+#| label: count-cv
+#| cache: true
+set.seed(1603)
+
+fit_predict_count <- function(train, test, type) {
+  if (type == "LM") {
+    m <- lm(satell ~ weight_kg, data = train)
+    pred <- predict(m, test)
+    logp <- dnorm(test$satell, pred, sigma(m), log = TRUE)
+  } else if (type == "Poisson GLM") {
+    m <- glm(satell ~ weight_kg, poisson, data = train)
+    pred <- predict(m, test, type = "response")
+    logp <- dpois(test$satell, pred, log = TRUE)
+  } else if (type == "NB GLM") {
+    m <- glm.nb(satell ~ weight_kg, data = train)
+    pred <- predict(m, test, type = "response")
+    logp <- dnbinom(test$satell, mu = pred, size = m$theta, log = TRUE)
+  } else {
+    m <- gam(satell ~ s(weight_kg, k = 6), family = nb(),
+             method = "ML", data = train)
+    pred <- predict(m, test, type = "response")
+    logp <- dnbinom(test$satell, mu = pred,
+                    size = m$family$getTheta(TRUE), log = TRUE)
+  }
+  data.frame(observed = test$satell, predicted = pred, logp = logp)
+}
+
+cv_models <- c("LM", "Poisson GLM", "NB GLM", "NB GAM")
+cv_rows <- list()
+z <- 1
+for (rep in 1:20) {
+  folds <- sample(rep(1:10, length.out = nrow(crabs)))
+  for (fold in 1:10) {
+    train <- crabs[folds != fold, ]
+    test <- crabs[folds == fold, ]
+    for (model_name in cv_models) {
+      p <- fit_predict_count(train, test, model_name)
+      p$model <- model_name
+      p$repetition <- rep
+      p$fold <- fold
+      cv_rows[[z]] <- p
+      z <- z + 1
+    }
+  }
+}
+cv <- do.call(rbind, cv_rows)
+
+cv_summary <- do.call(rbind, lapply(split(cv, cv$model), function(x) {
+  data.frame(Model = x$model[1], RMSE = rmse(x$observed, x$predicted),
+             MAE = mae(x$observed, x$predicted),
+             `Mean negative log score` = -mean(x$logp), check.names = FALSE)
+}))
+cv_summary[, -1] <- round(cv_summary[, -1], 3)
+cv_summary <- cv_summary[order(cv_summary$`Mean negative log score`), ]
+kable(cv_summary, row.names = FALSE)
+```
+
+The Poisson model may predict the conditional mean reasonably but gives poor
+probabilities because it understates variation. The NB GLM improves the
+distributional score. The NB GAM provides no meaningful validation gain,
+consistent with its effective degrees of freedom near one.
+
+## Sensitivity and limitations
+
+- Replacing weight with width gives a similar ecological message and only
+  modestly weaker AIC support.
+- Width and weight should not be interpreted as experimentally separable causes.
+- The data do not include beach, tide, local density or repeated observations;
+  unmeasured structure may remain.
+- Cross-validation addresses transfer to similar nesting females, not to other
+  beaches, years or sampling protocols.
+- A model for abundance conditional on observation does not by itself explain
+  the mating mechanism.
+
+## Final conclusion
+
+::: {.solution-box}
+Female body size is positively associated with the expected number of satellite
+males. A negative-binomial GLM with weight is preferred because the response is
+a strongly overdispersed count. Colour and spine condition receive little model
+support after paying for their parameters, and a smooth weight effect collapses
+to an approximately straight line on the log-mean scale. Repeated cross-validation
+supports the negative-binomial distribution but gives no reason to retain the
+GAM. The result is predictive for similar sampled females, not causal and not
+automatically transferable to other beaches or years.
+:::
+
+## Reproducibility
+
+```{r}
+sessionInfo()
+```

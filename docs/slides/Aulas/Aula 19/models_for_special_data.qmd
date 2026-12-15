@@ -1,0 +1,2444 @@
+---
+title: "Models for special types of data"
+subtitle: "Zeros, truncation, distributions, occupancy, density, movement, space and time, penalized regression"
+author: "Ecological Modelling"
+date: today
+date-format: "D MMMM YYYY"
+format:
+  revealjs:
+    theme: [default, ../Aula 16_17/model-selection.scss]
+    css:
+      - aula19-code.css
+      - ../Aula 18/include/webex.css
+    include-after-body: ../Aula 18/include/webex.js
+    slide-number: c/t
+    progress: true
+    embed-resources: true
+    code-overflow: wrap
+    html-math-method: mathml
+    transition: fade
+    width: 1600
+    height: 900
+    center: false
+execute:
+  echo: true
+  warning: false
+  message: false
+  freeze: auto
+editor: source
+---
+
+```{r}
+#| label: setup
+#| include: false
+options(width = 82, scipen = 3)
+par(las = 1, bty = "l", mar = c(4.2, 4.4, 1.2, 0.7),
+    col = "#17324D", col.axis = "#17324D", col.lab = "#17324D")
+
+library(mgcv)
+library(MASS)
+library(knitr)
+
+cols <- c("#0B7285", "#E07A2D", "#6A4C93", "#2A9D8F", "#C44536")
+
+moth <- read.csv("moth_counts_zero_inflated.csv")
+moth$habitat <- factor(moth$habitat, levels = c("forest", "edge", "farmland"))
+fish <- read.csv("infected_fish_truncated_counts.csv")
+fish$habitat <- factor(fish$habitat, levels = c("stream", "lake"))
+birds <- read.csv("fledgling_mass_distributional.csv")
+birds$drought <- factor(birds$drought, levels = c("no", "yes"))
+trees <- read.csv("tree_point_pattern.csv")
+river <- read.csv("river_oxygen_time_series.csv")
+river$date <- as.Date(river$date)
+distance_dat <- read.csv("deer_distance_sampling.csv")
+movement <- read.csv("animal_movement_track.csv")
+movement$time <- as.POSIXct(movement$time, tz = "UTC")
+```
+
+## Learning goals
+
+By the end, you should be able to:
+
+- recognise when an ordinary GLM or GAM misses an important feature of the data;
+- distinguish excess zeros, hurdles, censoring and truncation;
+- explain why quantile and distributional regression answer different questions from mean regression;
+- identify the response unit in a spatial point process and a time series;
+- explain how repeated surveys separate occupancy from detection and how detection
+  models support animal-density estimation;
+- distinguish movement paths, hidden behavioural states and location error;
+- identify an entry point after recognizing the need for specialized regression models.
+
+::: {.callout-note}
+This class is a map of model classes. Each topic could support a complete course.
+The aim is to recognise the data structure, the scientific question and the main
+assumptions.
+:::
+
+## Lecture roadmap
+
+Select a topic to jump to its section:
+
+::: {.columns}
+::: {.column width="64%"}
+### Model classes
+
+::: {.columns}
+::: {.column width="49%"}
+- [Excess zeros](#excess-zeros)
+- [Truncation and censoring](#truncation-and-censoring)
+- [Quantile and distributional regression](#quantile-and-distributional-regression)
+- [Spatial data and point processes](#spatial-data)
+- [Time series](#time-series)
+:::
+
+::: {.column width="49%"}
+- [Occupancy models](#occupancy-models)
+- [Estimating animal density](#estimating-animal-density)
+- [Animal movement models](#animal-movement-models)
+- [Penalized regression](#penalized-regression-why-shrink-coefficients)
+- [Machine learning](#machine-learning-methods)
+:::
+:::
+:::
+
+::: {.column width="34%"}
+### Across model classes
+
+::: {.callout-tip title="Synthesis and practice"}
+- [Model choice and validation](#model-choice-and-validation)
+- [Applied modelling challenge](#applied-modelling-challenge)
+:::
+
+::: {.callout-note title="Reference material"}
+- [Extra slides](#extra-slides)
+:::
+:::
+:::
+
+# One workflow, many data structures
+
+## The familiar regression template
+
+Most models from past classes separated three choices:
+
+1. **Response distribution:** Gaussian, binomial, Poisson, negative binomial, Gamma, Beta, Multinomial or Tweedie.
+2. **Mean structure:** linear predictor, linear terms, interactions or smooths.
+3. **Dependence:** independent errors or random effects.
+
+Today we extend that template when the **support**, the **whole distribution**, or
+the **sampling arrangement** needs its own model.
+
+## Start with the scientific observation
+
+| What was observed? | Typical question | Candidate model class |
+|---|---|---|
+| Count with more zeros than expected | Why are zeros common? | zero-inflated or hurdle |
+| Count observed only above zero | How large are positive counts? | zero-truncated count model |
+| Continuous response with changing spread | How do mean and variability change? | distributional regression |
+| Locations of individuals | Where is intensity high? | spatial point process |
+| Ordered observations through time | How does the process evolve? | time-series model |
+
+## A model can fail in several ways
+
+An ordinary regression model may have:
+
+- the wrong support, such as predicting zeros when zeros could not enter the sample;
+- the wrong frequency of zeros;
+- a correct mean but an incorrect variance or tail behaviour;
+- residual dependence in space or time;
+- a response defined at the wrong observational unit.
+
+Model diagnostics should target the feature that motivated the special model.
+
+## First classification check
+
+Which feature most directly motivates each model?
+
+```{r}
+#| include: false
+set.seed(1907)
+feature_choices <- c(
+  "Truncation", "Changing conditional distribution",
+  "Temporal dependence", "Spatial point pattern",
+  "Excess zeros", "Censoring", "Imperfect detection",
+  "Measurement error"
+)
+feature_mcq <- function(correct) {
+  choices <- feature_choices
+  names(choices) <- rep("", length(choices))
+  names(choices)[choices == correct] <- "answer"
+  webexercises::mcq(sample(choices))
+}
+```
+
+| Setting | Choose the feature |
+|---|---|
+| A survey records only infected hosts | `r feature_mcq("Truncation")` |
+| The variance in body mass increases with food availability | `r feature_mcq("Changing conditional distribution")` |
+| Nearby daily measurements remain similar after modelling temperature | `r feature_mcq("Temporal dependence")` |
+| The observations are the coordinates of nests | `r feature_mcq("Spatial point pattern")` |
+
+# Excess zeros
+
+Many ecological datasets present an excess of zeros's, in other words, zeros that the usual models available to us cannot accomodate. Then, we need a special type of models which we address now.
+
+
+::: {.callout-tip title="Further reading"}
+Martin et al. (2005), "Zero tolerance ecology: improving ecological inference by
+modelling the source of zero observations," *Ecology Letters*, **8**, 1235--1246.
+[https://doi.org/10.1111/j.1461-0248.2005.00826.x](https://doi.org/10.1111/j.1461-0248.2005.00826.x)
+:::
+
+
+## More zeros than which model expects?
+
+A dataset may contain many zeros simply because the expected counts are low given
+the covariates, or because the counts are overdispersed. Zero inflation is present
+only when an otherwise appropriate count model predicts too few zeros.
+
+For a Poisson model,
+
+$$P(Y=0)=\exp(-\mu).$$
+
+A negative-binomial model already allows more heterogeneity and often predicts
+more zeros than a Poisson model. Compare observed zeros with the zeros predicted
+by a plausible count model.
+
+## Three reasons for zeros
+
+1. **Sampling zeros:** the organism was present but the survey missed it.
+2. **Ecological zeros:** conditions made occurrence impossible during that survey.
+3. **Count-process zeros:** the same process that produces positive counts happened to produce zero.
+
+These explanations imply different models and different interpretations.
+
+::: {.callout-note appearance="simple"}
+Case 1—an organism is present but not detected—is also the central problem addressed
+by [occupancy models](#occupancy-and-detection-models), introduced later in this lecture.
+:::
+
+## Zero-inflated count model
+
+A zero-inflated model combines:
+
+- a Bernoulli process that can create a structural zero;
+- a count process that can generate zero or a positive count.
+
+$$P(Y=0)=\pi+(1-\pi)f(0), \qquad
+P(Y=y>0)=(1-\pi)f(y).$$
+
+Both components can have covariates.
+
+Zero-inflated models are therefore also sometimes referred to as **mixture models**:
+the observed distribution is a mixture of a structural-zero process and a count process.
+
+## Hurdle model
+
+A hurdle model separates:
+
+- whether the response crosses the zero hurdle;
+- the size of the response conditional on being positive.
+
+The positive component uses a **zero-truncated** distribution. Every zero belongs
+to the occurrence component.
+
+Hurdle models are also sometimes referred to as **zero-altered models**, because
+the probability of zero is modelled separately from the positive response distribution.
+
+## Zero-inflated and hurdle models ask different questions {#zi-hurdle-main}
+
+| Feature | Zero-inflated model | Hurdle model |
+|---|---|---|
+| Sources of zeros | Two | One |
+| Positive component | Ordinary count distribution | Zero-truncated distribution |
+| Interpretation of binary component | Probability of the extra-zero state | Probability of observing zero, without distinguishing its source |
+| Useful setting | Latent unsuitable state plus sampling counts | Separate occurrence and abundance processes |
+
+[Optional detail: compare the two likelihoods](#zi-hurdle-likelihoods){.nav-button}
+
+## Case study: nocturnal moth counts
+
+12 sites in each of 3 habitats were surveyed on 8 nights. The response is the
+number of moths captured per night. Predictors include habitat and temperature.
+
+```{r}
+#| echo: false
+#| fig-width: 10.4
+#| fig-height: 5.2
+#| out-width: "84%"
+hab_cols <- setNames(cols[1:3], levels(moth$habitat))
+jit <- runif(nrow(moth), -0.15, 0.15)
+plot(moth$temperature + jit, moth$moths, pch = 16,
+     col = adjustcolor(hab_cols[moth$habitat], 0.5),
+     xlab = "Temperature (degrees C)", ylab = "Moths per night")
+legend("topleft", legend = names(hab_cols), col = hab_cols, pch = 16, bty = "n")
+```
+
+## First inspect the zeros
+
+```{r}
+zero_summary <- aggregate(moths ~ habitat, moth,
+                          function(x) c(n = length(x), zeros = sum(x == 0),
+                                        proportion = mean(x == 0)))
+zero_summary
+```
+
+The zero proportion differs among habitats, but this summary cannot distinguish
+zero inflation from overdispersion or omitted covariates.
+
+## Fit competing count models {#count-models-main}
+
+```{r}
+#| eval: false
+library(glmmTMB)
+
+pois_fit <- glmmTMB(
+  moths ~ habitat + temperature + (1 | site),
+  family = poisson, data = moth
+)
+
+nb_fit <- update(pois_fit, family = nbinom2)
+
+zinb_fit <- update(
+  nb_fit,
+  ziformula = ~ habitat + temperature
+)
+```
+
+::: {.callout-note}
+**What each model adds:**
+
+- **Poisson GLMM:** one count process, with equal conditional mean and variance;
+- **negative-binomial GLMM:** adds overdispersion among the counts;
+- **zero-inflated negative-binomial GLMM:** also adds a process that can force an extra zero.
+
+In every model, `(1 | site)` is the random site intercept from the previous
+class. It accounts for dependence among the 8 nights sampled at the same site.
+:::
+
+[If observation time or sampled area varies: see offsets and exposure](#offsets-exposure){.nav-button}
+
+## Model the zero component deliberately
+
+`ziformula = ~ habitat + temperature` models the probability of entering the
+extra-zero state. A positive coefficient means a **higher structural-zero
+probability**, not a higher expected count.
+
+```{r}
+#| include: false
+zinb_fit <- glmmTMB::glmmTMB(
+  moths ~ habitat + temperature + (1 | site),
+  ziformula = ~ habitat + temperature,
+  family = glmmTMB::nbinom2,
+  data = moth
+)
+```
+
+```{r}
+# Estimated count-component coefficients
+round(as.data.frame(coef(summary(zinb_fit))$cond), 3)
+
+# Estimated extra-zero-component coefficients
+round(as.data.frame(coef(summary(zinb_fit))$zi), 3)
+```
+
+::: {.compact}
+**Interpret the estimates using "higher" or "lower":**
+
+- At the same temperature, the count-process mean at edge sites is `r webexercises::fitb("higher", width = 7)` than at forest sites.
+- The extra-zero probability in farmland is `r webexercises::fitb("higher", width = 7)` than in forest.
+- As temperature increases, the extra-zero probability becomes `r webexercises::fitb("lower", width = 7)`.
+:::
+
+## Predictions combine both components
+
+For a zero-inflated model,
+
+$$E(Y\mid x)=(1-\pi(x))\mu(x).$$
+
+```{r}
+# Two new nights at the same temperature, in different habitats
+new_moths <- data.frame(
+  habitat = factor(c("forest", "farmland"), levels = levels(moth$habitat)),
+  temperature = c(18, 18),
+  site = NA
+)
+
+new_moths$conditional_mean <- predict(
+  zinb_fit, newdata = new_moths, type = "conditional", re.form = NA
+)
+new_moths$structural_zero_probability <- predict(
+  zinb_fit, newdata = new_moths, type = "zprob", re.form = NA
+)
+new_moths$overall_mean <- predict(
+  zinb_fit, newdata = new_moths, type = "response", re.form = NA
+)
+
+knitr::kable(new_moths[, -3], digits = 2,
+             col.names = c("Habitat", "Temperature (C)",
+                           "Count-process mean", "Extra-zero probability",
+                           "Overall expected count"))
+```
+
+These are fixed-effect predictions, with the site random effect set to zero.
+
+## Diagnose the complete model {#zero-diagnostics-main}
+
+Check whether the model reproduces:
+
+- the number and pattern of zeros;
+- the positive-count distribution and its upper tail;
+- dispersion after accounting for the zero process;
+- dependence created by repeated surveys of the same site.
+
+Simulation-based residuals are especially useful for multi-component models.
+
+[Optional detail: randomized quantile residuals](#quantile-residuals){.nav-button}
+
+## Zero-altered continuous data {#zero-altered-main .smaller}
+
+Continuous totals can also contain exact zeros. Examples include biomass removed,
+rainfall and animal movement distance.
+
+Possible models include:
+
+- a two-part model for zero versus positive values plus a Gamma or lognormal model;
+- a Tweedie model, which represents exact zeros and positive continuous values in one distribution.
+
+The scientific interpretation determines whether one or two processes make sense.
+
+[Optional detail: Tweedie versus two-part models](#tweedie-two-part){.nav-button}
+
+# Truncation and censoring
+
+## Truncation changes who enters the dataset
+
+With truncation, observations outside a range are absent from the sample.
+
+- **Zero truncation:** only positive counts enter the data.
+- **Left truncation:** individuals must survive or grow beyond a threshold before observation.
+- **Right truncation:** observations above a limit cannot enter.
+
+The likelihood must condition on inclusion.
+
+## Censoring retains partial information
+
+With censoring, the observation remains in the dataset but its exact value is
+unknown beyond a threshold.
+
+Examples:
+
+- a concentration reported as "below 0.2 mg/L";
+- survival time exceeding the end of a study;
+- an instrument saturating above its measurement limit.
+
+Do not replace censored values mechanically with zero or half the detection limit.
+
+## Truncation versus censoring
+
+| Data mechanism | What appears in the dataset? | Likelihood contribution |
+|---|---|---|
+| Truncation | Only observations inside the allowed range | Conditional density given inclusion |
+| Censoring | Every sampled unit, sometimes with an interval or bound | Probability of falling beyond the bound |
+
+The distinction comes from the sampling process, it cannot be identified from an histogram of the data alone.
+
+::: {.callout-tip title="Broader field: survival analysis"}
+Survival analysis models **time until an event** and is the major statistical
+framework in which censoring is handled explicitly. It can also accommodate
+truncation, time-varying predictors and competing events. For a practical R
+introduction, see [Survival analysis with R](https://rviews.rstudio.com/2017/09/25/survival-analysis-with-r/).
+
+For a fuller treatment, see Moore (2016), *Applied Survival Analysis Using R*.
+[DOI](https://doi.org/10.1007/978-3-319-31245-3)
+:::
+
+## Case study: parasites in infected fish
+
+The study includes only infected fish. Parasite counts therefore start at one.
+Length and habitat may affect the parasite burden among infected fish.
+
+```{r}
+#| echo: false
+#| fig-width: 10.2
+#| fig-height: 5.1
+#| out-width: "82%"
+boxplot(parasites ~ cut(length_cm, breaks = c(8, 13, 18, 23, 28), include.lowest = TRUE),
+        data = fish, col = adjustcolor(cols[1], 0.55),
+        xlab = "Fish-length class (cm)", ylab = "Parasites among infected fish")
+abline(h = 0, lty = 3, col = "grey60")
+```
+
+## Why an ordinary count likelihood is wrong
+
+An ordinary Poisson or negative-binomial model assigns positive probability to
+zero, although a zero could not enter this dataset.
+
+For a zero-truncated distribution,
+
+$$P(Y=y\mid Y>0)=\frac{P(Y=y)}{1-P(Y=0)},\qquad y=1,2,\ldots$$
+
+The adjustment changes coefficient estimates most when the untruncated model
+would predict many zeros.
+
+## Fit a zero-truncated count model
+
+```{r}
+#| eval: false
+library(glmmTMB)
+
+trunc_nb <- glmmTMB(
+  parasites ~ length_cm + habitat,
+  family = truncated_nbinom2,
+  data = fish
+)
+
+summary(trunc_nb)
+```
+
+Interpret predictions as parasite burden **conditional on infection and study
+inclusion**.
+
+## Selection can limit inference
+
+The infected-fish dataset cannot estimate how length or habitat affects the
+probability of infection. It contains no uninfected fish.
+
+To study both processes, one must sample fish regardless of infection and model:
+
+1. infection occurrence;
+2. parasite burden among infected fish.
+
+This is a design limitation.
+
+Under some scenarios, this is not even a design choice. For example, when group
+size is modelled as a function of covariates, a group size of zero is not defined.
+
+::: {.callout-tip title="Group-size example"}
+Marques, T. A., Jorge, P. A., Mouri&ntilde;o, H., Thomas, L., Moretti, D. J., Dolan, K.,
+et al. (2019). Estimating group size from acoustic footprint to improve
+Blainville's beaked whale abundance estimation. *Applied Acoustics*, **156**,
+434-439. [https://doi.org/10.1016/j.apacoust.2019.07.042](https://doi.org/10.1016/j.apacoust.2019.07.042)
+:::
+
+## Other truncated responses
+
+- Positive continuous measurements may use truncated Gaussian, lognormal or Gamma models.
+- Distances may be recorded only within a survey window.
+- Size-biased sampling changes inclusion probability continuously rather than at one threshold.
+- Survival data may involve delayed entry, a form of left truncation.
+
+Always identify the data inclusion rule. One cannot choose an adequate model without it.
+
+# Quantile and distributional regression
+
+## Mean regression describes only one dimension of variability
+
+Ordinary regression models a conditional mean:
+
+$$E(Y\mid x)=\mu(x).$$
+
+Two populations can have the same mean but different spread, skewness or tail
+behaviour.
+
+A relevant ecological signal might be reflected in these differences.
+
+Special types of regression can help in that case. 
+
+## Quantile regression
+
+Quantile regression models a conditional quantile:
+
+$$Q_Y(\tau\mid x)=x^\top\beta_\tau.$$
+
+The median corresponds to $\tau=0.5$. Lower and upper quantiles might reveal how predictors relate
+to different parts of the response distribution, without specifying one complete
+parametric distribution.
+
+## Quantiles are conditional summaries
+
+An upper-quantile slope does not track the same individuals through time. It
+describes how the upper boundary of the response distribution changes across
+covariate values.
+
+Useful questions include:
+
+- Does habitat quality constrain the maximum attainable body size?
+- Does climate affect low yields more strongly than typical yields?
+- Do covariates change the lower tail of abundance, relevant to conservation thresholds?
+
+## Distributional regression
+
+Distributional regression specifies predictors for several distribution parameters.
+
+For a Gaussian response:
+
+$$Y_i\sim N(\mu_i,\sigma_i^2),$$
+
+$$g_\mu(\mu_i)=X_i\beta, \qquad
+g_\sigma(\sigma_i)=Z_i\gamma.$$
+
+The mean and residual spread may respond to different covariates.
+
+::: {.callout-note}
+This example is deliberately kept as simple as possible: it models only a
+location parameter, $\mu$, and a scale parameter, $\sigma$. With other response
+families, additional location, scale or shape parameters, such as skewness or
+tail weight, can also be modelled as functions of covariates.
+:::
+
+## Case study: fledgling mass
+
+Fledgling mass increases with food availability, while variability also increases.
+Drought may affect both location and spread.
+
+```{r}
+#| echo: false
+#| fig-width: 10.4
+#| fig-height: 5.2
+#| out-width: "84%"
+dcols <- setNames(cols[c(1, 2)], levels(birds$drought))
+plot(birds$food_index, birds$mass_g, pch = 16,
+     col = adjustcolor(dcols[birds$drought], 0.42),
+     xlab = "Food index", ylab = "Fledgling mass (g)")
+legend("topleft", legend = names(dcols), col = dcols, pch = 16,
+       title = "Drought", bty = "n")
+```
+
+## Fit several conditional quantiles
+
+```{r}
+#| eval: false
+library(quantreg)
+
+qr_fit <- rq(
+  mass_g ~ food_index * drought,
+  tau = c(0.1, 0.5, 0.9),
+  data = birds
+)
+
+summary(qr_fit, se = "boot")
+```
+
+::: {.callout-note}
+`rq()` makes **no parametric distributional assumption** about the response. It
+estimates each conditional quantile directly. The specified quantile relationship,
+here linear in the covariates, and the assumptions used for uncertainty estimation
+still need to be appropriate.
+:::
+
+Compare slopes across quantiles rather than interpreting each model in isolation.
+
+## Quantile-regression fitted relationships
+
+```{r}
+#| echo: false
+#| fig-width: 10.4
+#| fig-height: 5.2
+#| out-width: "84%"
+plot(birds$food_index, birds$mass_g, pch = 16,
+     col = adjustcolor(cols[1], 0.25),
+     xlab = "Food index", ylab = "Fledgling mass (g)")
+bins <- cut(birds$food_index, breaks = seq(0, 10, by = 1), include.lowest = TRUE)
+centres <- aggregate(food_index ~ bins, birds, mean)$food_index
+for (j in seq_along(c(0.1, 0.5, 0.9))) {
+  tau <- c(0.1, 0.5, 0.9)[j]
+  bq <- aggregate(mass_g ~ bins, birds, quantile, probs = tau)$mass_g
+  lines(smooth.spline(centres, bq, spar = 0.7),
+        col = cols[c(3, 1, 2)][j], lwd = 3)
+}
+legend("topleft", legend = c("0.10", "0.50", "0.90"),
+       col = cols[c(3, 1, 2)], lwd = 3, bty = "n", title = "Conditional quantile")
+```
+
+**Complete with "stronger" or "weaker":** As the conditional quantile increases,
+the positive effect of food index on fledgling mass becomes
+`r webexercises::fitb("stronger", width = 8)`.
+
+## A distributional model for mean and spread
+
+```{r}
+#| include: false
+mass_fit <- gamlss::gamlss(
+  mass_g ~ food_index + drought,
+  sigma.formula = ~ food_index + drought,
+  family = gamlss.dist::NO,
+  data = birds,
+  trace = FALSE
+)
+invisible(capture.output(mass_summary <- summary(mass_fit)))
+```
+
+```{r}
+#| eval: false
+library(gamlss)
+
+mass_fit <- gamlss(
+  mass_g ~ food_index + drought,
+  sigma.formula = ~ food_index + drought,
+  family = NO,
+  data = birds
+)
+
+summary(mass_fit)
+```
+
+::: {.tiny}
+**GAMLSS notation:** `family = NO` means a Normal response distribution. The
+corresponding family in `glm()` or `gam()` is written `family = gaussian()`.
+:::
+
+```{r}
+#| echo: false
+mass_output <- data.frame(
+  Component = rep(c("Mean: mu (identity link)",
+                    "Residual SD: sigma (log link)"), each = 3),
+  Term = rep(c("Intercept", "Food index", "Drought: yes"), 2),
+  Estimate = round(mass_summary[, "Estimate"], 3),
+  `Std. error` = round(mass_summary[, "Std. Error"], 3),
+  `p-value` = format.pval(mass_summary[, "Pr(>|t|)"], digits = 2, eps = 0.001),
+  check.names = FALSE
+)
+knitr::kable(mass_output, align = c("l", "l", "r", "r", "r"))
+```
+
+The first three rows model conditional mean mass. The final three model residual
+variability: positive `sigma` coefficients imply a larger residual standard deviation.
+
+## What GAMLSS adds
+
+GAMLSS stands for **generalized additive models for location, scale and shape**.
+Depending on the family, predictors can model:
+
+- location, often a mean or median;
+- scale, often related to variance;
+- shape parameters controlling skewness or tail weight.
+
+Smooth terms and random effects can enter these parameter models.
+
+::: {.callout-tip title="Further reading"}
+Merder et al. (2026), "Distributional regression using generalized additive
+models for location, scale and shape," *Nature Reviews Methods Primers*, **6**.
+[https://doi.org/10.1038/s43586-026-00498-z](https://doi.org/10.1038/s43586-026-00498-z)
+
+GAMLSS resources and documentation: [https://www.gamlss.com/](https://www.gamlss.com/)
+:::
+
+## GAMLSS is a framework, not one distribution
+
+The main modelling choices remain scientific:
+
+1. Which family has suitable support and shape?
+2. Which parameters should depend on covariates?
+3. Which relationships need smooths or random effects?
+4. Can the available data estimate that complexity?
+
+Adding parameter models can improve fit while making interpretation and validation harder.
+
+## Diagnostics for distributional models
+
+Inspect more than residual-versus-fitted plots:
+
+- calibrated conditional quantiles;
+- residual patterns across predictors used in every parameter model;
+- tail behaviour and extreme observations;
+- whether predicted scales remain plausible;
+- simulation envelopes or randomized quantile residuals.
+
+A good mean fit does not validate the variance model.
+
+## Quantile or distributional regression?
+
+| Goal | Quantile regression | Distributional regression |
+|---|---|---|
+| Directly estimate selected quantiles | Strong | Derived from fitted distribution |
+| Model a complete probability distribution | No | Yes |
+| Avoid choosing a parametric response family | Often | No |
+| Simulate complete predictive distributions | Limited | Natural |
+| Interpret changing variance or skewness parameters | Indirect | Direct |
+
+# Spatial data
+
+## Three types of spatial data
+
+```{r}
+#| echo: false
+#| fig-width: 11.2
+#| fig-height: 3.1
+#| out-width: "82%"
+old_par <- par(mfrow = c(1, 3), mar = c(0.6, 0.6, 2.4, 0.6))
+
+z <- outer(1:6, 1:6, function(i, j) sin(i / 2) + cos(j / 2))
+image(z, axes = FALSE, col = hcl.colors(12, "Teal"), main = "Lattice / grid")
+box(col = "grey45")
+
+plot.new(); plot.window(c(0, 1), c(0, 1), asp = 1)
+areal_cols <- hcl.colors(6, "YlOrRd", rev = TRUE)
+rect(0.02, 0.52, 0.38, 0.98, col = areal_cols[1], border = "white", lwd = 2)
+rect(0.40, 0.52, 0.98, 0.98, col = areal_cols[3], border = "white", lwd = 2)
+rect(0.02, 0.02, 0.58, 0.50, col = areal_cols[5], border = "white", lwd = 2)
+rect(0.60, 0.02, 0.98, 0.50, col = areal_cols[2], border = "white", lwd = 2)
+title("Areal / polygon")
+box(col = "grey45")
+
+set.seed(44)
+example_points <- cbind(runif(45), runif(45))
+plot(example_points, xlim = c(0, 1), ylim = c(0, 1), asp = 1,
+     axes = FALSE, xlab = "", ylab = "", pch = 16,
+     col = adjustcolor(cols[1], 0.72), main = "Point pattern")
+box(col = "grey45")
+par(old_par)
+```
+
+| Spatial-data type | Observational unit | Ecological example |
+|---|---|---|
+| Lattice or grid | Regular raster cell | Remotely sensed vegetation index |
+| Areal | Named polygon or region | Species richness by protected area |
+| Point pattern | Event location | Tree, nest or animal-encounter coordinates |
+
+::: {.tiny}
+**Related setting:** spatial measurements of a continuous variable may instead be
+recorded at irregularly spaced point locations. These are commonly called
+**geostatistical data**, so spatially referenced values do not have to lie on a
+regular lattice.
+:::
+
+## Models for lattice and areal data
+
+::: {.columns}
+::: {.column width="48%"}
+### Lattice or grid data
+
+Values are observed on a regular set of cells, often a raster.
+
+Models can represent correlation between neighbouring cells using, for example,
+Gaussian random fields, spatial smooths or autoregressive structures.
+:::
+
+::: {.column width="48%"}
+### Areal data
+
+Values are aggregated within named regions with shared boundaries.
+
+Models can represent dependence between neighbouring regions using, for example,
+conditional autoregressive (CAR) spatial effects.
+:::
+:::
+
+This lecture mentions these approaches only in passing and focuses next on **point
+processes**, where the locations themselves are the response.
+
+::: {.callout-tip title="Further reading"}
+Paula Moraga's open book, *Spatial Statistics for Data Science: Theory and
+Practice with R*, provides a broader introduction to modelling spatial data:
+[https://www.paulamoraga.com/book-geospatial/](https://www.paulamoraga.com/book-geospatial/)
+:::
+
+## Point patterns: when locations are the response
+
+::: {.columns}
+::: {.column width="38%"}
+The observations are event or organism locations inside an observation window.
+There is no pre-existing row for every place where an event could have occurred.
+
+Examples include nest locations, tree stems, disease cases and animal encounters.
+:::
+
+::: {.column width="62%"}
+```{r}
+#| echo: false
+#| fig-width: 8.2
+#| fig-height: 2.7
+#| out-width: "100%"
+set.seed(45)
+
+random_xy <- cbind(runif(45), runif(45))
+
+parents <- cbind(runif(5, 0.15, 0.85), runif(5, 0.15, 0.85))
+cluster_xy <- do.call(rbind, lapply(seq_len(nrow(parents)), function(i) {
+  cbind(rnorm(9, parents[i, 1], 0.055),
+        rnorm(9, parents[i, 2], 0.055))
+}))
+cluster_xy[cluster_xy < 0] <- 0
+cluster_xy[cluster_xy > 1] <- 1
+
+regular_xy <- expand.grid(x = seq(0.1, 0.9, length.out = 7),
+                          y = seq(0.1, 0.9, length.out = 6))
+regular_xy <- as.matrix(regular_xy) + matrix(rnorm(84, 0, 0.012), ncol = 2)
+
+old_par <- par(mfrow = c(1, 3), mar = c(0.3, 0.3, 2.1, 0.3))
+pattern_examples <- list(Random = random_xy,
+                         Clustered = cluster_xy,
+                         Regular = regular_xy)
+for (pattern_name in names(pattern_examples)) {
+  xy <- pattern_examples[[pattern_name]]
+  plot(xy[, 1], xy[, 2], xlim = c(0, 1), ylim = c(0, 1), asp = 1,
+       axes = FALSE, xlab = "", ylab = "", pch = 16,
+       col = adjustcolor(cols[1], 0.72), main = pattern_name, cex.main = 1.05)
+  box(col = "grey45")
+}
+par(old_par)
+```
+:::
+:::
+
+## The intensity function
+
+The central quantity is intensity:
+
+$$\lambda(s)=\text{expected number of points per unit area near location }s.$$
+
+A log-linear model can relate intensity to spatial covariates:
+
+$$\log\lambda(s)=\beta_0+\beta_1x_1(s)+\cdots.$$
+
+- Intensity is not a probability.
+- It is proportional to the expected number of points near a location.
+
+## Case study: tree locations
+
+Tree stems were mapped in a 100 m by 100 m plot. The visible clusters suggest
+that a spatial trend alone may not explain the pattern.
+
+```{r}
+#| echo: false
+#| fig-width: 7.4
+#| fig-height: 6.1
+#| out-width: "63%"
+plot(trees$x_m, trees$y_m, asp = 1, pch = 16,
+     col = adjustcolor(cols[1], 0.65), xlim = c(0, 100), ylim = c(0, 100),
+     xlab = "East-west position (m)", ylab = "North-south position (m)")
+box()
+```
+
+## Complete spatial randomness
+
+A homogeneous Poisson point process assumes:
+
+- constant intensity throughout the window;
+- independent point locations, conditional on intensity.
+
+This provides a baseline, not a default ecological explanation. Habitat gradients
+create inhomogeneity, while dispersal and competition can create interaction.
+
+## First-order and second-order structure
+
+**First-order structure** describes spatial variation in intensity, often from
+environmental covariates.
+
+**Second-order structure** describes dependence among points after accounting for
+intensity:
+
+- clustering from dispersal or shared unmeasured habitat;
+- inhibition from competition or territoriality.
+
+Confusing these can produce misleading habitat effects.
+
+## Fit an inhomogeneous point-process model {#point-process-main}
+
+::: {.columns}
+::: {.column width="51%"}
+::: {.small-code}
+```{r}
+#| eval: false
+library(spatstat.geom)
+library(spatstat.model)
+
+plot_window <- owin(c(0, 100), c(0, 100))
+tree_ppp <- ppp(
+  x = trees$x_m, y = trees$y_m,
+  window = plot_window
+)
+
+# Covariate values across the whole window
+elevation <- as.im(function(x, y) (x - 50) / 50,
+                   W = plot_window)
+canopy_openness <- as.im(function(x, y) (y - 50) / 50,
+                         W = plot_window)
+
+fit_ppm <- ppm(
+  tree_ppp ~ elevation + canopy_openness,
+  covariates = list(elevation = elevation,
+                    canopy_openness = canopy_openness)
+)
+summary(fit_ppm)
+```
+:::
+:::
+
+::: {.column width="47%"}
+**Coefficient output**
+
+| Term | Estimate | SE | 95% CI | $\exp(\hat\beta)$ |
+|---|---:|---:|---:|---:|
+| Intercept | -4.051 | 0.076 | [-4.201, -3.901] | 0.017 |
+| Elevation | 0.229 | 0.131 | [-0.027, 0.486] | 1.258 |
+| Canopy openness | -0.216 | 0.131 | [-0.473, 0.040] | 0.806 |
+
+The model is for **log intensity**. For a one-unit increase in a covariate,
+$\exp(\hat\beta)$ is the fitted intensity ratio.
+:::
+:::
+
+::: {.compact}
+- Fitted tree intensity is `r webexercises::fitb("higher", width = 7)` at higher elevation.
+- Fitted tree intensity is `r webexercises::fitb("lower", width = 7)` where canopy openness is greater.
+- Because both covariate confidence intervals include zero, the evidence for these effects is `r webexercises::fitb("weak", width = 6)`.
+:::
+
+Spatial covariates must be available across the observation window, not only at
+the observed points.
+
+## Point-process diagnostics
+
+Useful checks include:
+
+- residual maps for missing spatial trends;
+- quadrat counts;
+- simulation envelopes for nearest-neighbour or $K$ functions;
+- sensitivity to the observation window and edge correction;
+- comparison with patterns simulated from the fitted model.
+
+Plotting a smooth surface through observed points alone does not validate a point process.
+
+## Presence-only data and point processes
+
+Presence-only records can be treated as a point pattern, but sampling effort and
+accessibility also shape observed intensity.
+
+The fitted intensity may represent:
+
+$$\text{ecological intensity}\times\text{sampling intensity}.$$
+
+Bias covariates, effort offsets or structured background sampling may be essential.
+
+## Marked and spatiotemporal point processes
+
+Points can carry marks such as species, size or disease status. Events can also
+have times.
+
+Possible extensions model:
+
+- intensity by species or mark;
+- interactions among point types;
+- changing intensity over time;
+- self-excitation or inhibition after events.
+
+The observation process must remain explicit.
+
+# Time series
+
+## Order matters
+
+Ecological data not only typically occurs in space, as it will also occur in time. Just in the same as accounting for spatial autocorrelation is important, accounting for temporal autocorrelation might be fundamental. (in the limit, you might need both!)
+
+A time series contains observations indexed by ordered time points. Even after
+modelling predictors and trend, neighbouring residuals may remain dependent.
+
+Ignoring autocorrelation often understates uncertainty and can mistake persistence
+for replicated evidence.
+
+::: {.callout-tip title="Further reading"}
+For additional practical guidance, see *Time Series Analysis with R*:
+[https://nicolarighetti.github.io/Time-Series-Analysis-With-R/](https://nicolarighetti.github.io/Time-Series-Analysis-With-R/)
+:::
+
+## Components of a time series
+
+- **Trend:** long-term directional change.
+- **Seasonality:** recurring structure at known periods.
+- **Autocorrelation:** dependence between present and past deviations.
+- **Interventions:** abrupt changes linked to events or management.
+- **Observation error and process variation:** distinct sources when latent states matter.
+
+## Case study: river dissolved oxygen
+
+Daily dissolved oxygen was recorded for three years with water temperature and a
+flow index.
+
+```{r}
+#| echo: false
+#| fig-width: 11.4
+#| fig-height: 4.9
+#| out-width: "92%"
+plot(river$date, river$dissolved_oxygen_mg_l, type = "l", col = cols[1],
+     xlab = "Date", ylab = "Dissolved oxygen (mg/L)")
+```
+
+## Decompose before fitting a complicated model
+
+```{r}
+#| echo: false
+#| fig-width: 11.2
+#| fig-height: 5.0
+#| out-width: "90%"
+oxygen_ts <- ts(river$dissolved_oxygen_mg_l, frequency = 365)
+plot(stl(oxygen_ts, s.window = "periodic"), col = cols[1])
+```
+
+Decomposition is descriptive. Covariates and irregular observation times require
+a regression model.
+
+## Regression with autocorrelated errors {#time-correlation-main}
+
+One option retains the regression mean but models residual correlation:
+
+$$Y_t=\mu_t+\varepsilon_t, \qquad
+\varepsilon_t=\phi\varepsilon_{t-1}+u_t.$$
+
+```{r}
+#| eval: false
+library(nlme)
+
+oxygen_ar1 <- gls(
+  dissolved_oxygen_mg_l ~ temperature_c + log(flow_index) + date,
+  correlation = corAR1(form = ~ as.numeric(date)),
+  data = river
+)
+```
+
+[If observations are not equally spaced: see continuous-time correlation](#irregular-time){.nav-button}
+
+## Smooth seasonality plus autocorrelation
+
+```{r}
+#| eval: false
+library(mgcv)
+
+river$day_of_year <- as.integer(format(river$date, "%j"))
+
+oxygen_gamm <- gamm(
+  dissolved_oxygen_mg_l ~ temperature_c + log(flow_index) +
+    s(day_of_year, bs = "cc", k = 20) + s(as.numeric(date), k = 10),
+  correlation = corAR1(form = ~ as.numeric(date)),
+  data = river
+)
+```
+
+::: {.callout-note title="Why use a cyclic basis?"}
+The cyclic smooth (`bs = "cc"`) joins the end and start of the year, forcing the
+fitted curve and its slope to meet smoothly at the boundary.
+
+This is useful in GAMs well beyond time-series data whenever the two extremes of
+a covariate represent the same condition. For example, the effect of direction
+measured from 0 to 360 degrees should be approximately the same at 0 and 360.
+:::
+
+## Diagnose residual time dependence
+
+::: {.columns}
+::: {.column width="45%"}
+::: {.small-code}
+```{r}
+#| eval: false
+naive <- lm(dissolved_oxygen_mg_l ~ temperature_c + log(flow_index) +
+              as.numeric(date), data = river)
+
+naive_residuals <- residuals(naive)
+
+acf(naive_residuals, lag.max = 45, col = cols[1], lwd = 2,
+    main = "Residual autocorrelation from an independence model")
+```
+:::
+:::
+
+::: {.column width="53%"}
+```{r}
+#| echo: false
+#| fig-width: 6.5
+#| fig-height: 4.8
+#| out-width: "100%"
+naive <- lm(dissolved_oxygen_mg_l ~ temperature_c + log(flow_index) +
+              as.numeric(date), data = river)
+naive_residuals <- residuals(naive)
+acf(naive_residuals, lag.max = 45, col = cols[1], lwd = 2,
+    main = "Residuals: independence model")
+```
+:::
+:::
+
+After fitting a correlation structure, inspect the ACF of normalized or innovation
+residuals rather than the raw response.
+
+## Did the AR(1) structure remove autocorrelation?
+
+::: {.columns}
+::: {.column width="47%"}
+::: {.small-code}
+```{r}
+#| eval: false
+oxygen_ar1_check <- nlme::gls(
+  dissolved_oxygen_mg_l ~ temperature_c + log(flow_index) + as.numeric(date),
+  correlation = nlme::corAR1(form = ~ as.numeric(date)),
+  data = river
+)
+
+ar1_residuals <- residuals(
+  oxygen_ar1_check, type = "normalized"
+)
+
+acf(ar1_residuals,
+    lag.max = 45, col = cols[2], lwd = 2,
+    main = "ACF of normalized residuals from the AR(1) model")
+```
+:::
+:::
+
+::: {.column width="51%"}
+```{r}
+#| echo: false
+#| fig-width: 6.5
+#| fig-height: 4.8
+#| out-width: "100%"
+oxygen_ar1_check <- nlme::gls(
+  dissolved_oxygen_mg_l ~ temperature_c + log(flow_index) + as.numeric(date),
+  correlation = nlme::corAR1(form = ~ as.numeric(date)),
+  data = river
+)
+ar1_residuals <- residuals(oxygen_ar1_check, type = "normalized")
+acf(ar1_residuals, lag.max = 45, col = cols[2], lwd = 2,
+    main = "Residuals: AR(1) model")
+```
+:::
+:::
+
+The fitted lag-one correlation is
+$\hat\phi = `r round(coef(oxygen_ar1_check$modelStruct$corStruct, unconstrained = FALSE), 2)`$.
+After accounting for it, the residual ACF should show no systematic pattern and
+most bars should lie within the dashed sampling bounds.
+
+## AR, MA, ARMA and ARIMA models
+
+These models describe temporal dependence using past observations, past random
+shocks, or both.
+
+::: {.compact}
+| Model | Main idea | Components | Typical use |
+|---|---|---|---|
+| **AR($p$)** | Current values depend on the previous $p$ values | Past observations | Persistent, approximately stationary series |
+| **MA($q$)** | Current values depend on the previous $q$ innovations | Past unpredictable shocks | Short-lived effects of disturbances |
+| **ARMA($p,q$)** | Combines AR and MA dependence | Past observations and innovations | Stationary series requiring both structures |
+| **ARIMA($p,d,q$)** | Applies ARMA after differencing $d$ times | AR + differencing + MA | Nonstationary series whose level or trend must first be stabilized |
+:::
+
+ARIMA therefore generalizes ARMA; AR and MA are simpler special cases. Regression
+predictors can also enter as external covariates. These models describe temporal
+dynamics but do not automatically explain their ecological cause.
+
+## State-space models separate process and observation
+
+State-space models distinguish a latent ecological state from noisy observations:
+
+$$x_t=f(x_{t-1})+\eta_t,$$
+$$y_t=g(x_t)+\varepsilon_t.$$
+
+They are useful for population dynamics, tracking, phenology and monitoring with
+measurement error or missing observations.
+
+## Forecasting requires sensible validation
+
+Random train-test splits leak future information into the training data.
+
+Use:
+
+- a final time block as a test set;
+- rolling-origin evaluation;
+- forecast horizons that match the scientific decision;
+- prediction intervals, not only point-error metrics.
+
+The model must succeed at the (prediction/inference) horizon that matters.
+
+## Interrupted time series
+
+To evaluate a known intervention, model the pre-intervention trajectory, the level
+change and any slope change. Account for seasonality and autocorrelation.
+
+An intervention coefficient estimates a departure from the modelled counterfactual,
+not automatically a causal effect. Concurrent changes remain possible explanations.
+
+# Occupancy models
+
+## Occupancy and detection models
+
+Repeated surveys can separate ecological occurrence from imperfect detection:
+
+$$z_i\sim\text{Bernoulli}(\psi_i),$$
+$$y_{ij}\sim\text{Bernoulli}(z_i p_{ij}).$$
+
+::: {.compact}
+- $i$ identifies a **site**, while $j$ identifies a **repeat survey** at that site.
+- $z_i$ is the unobserved occupancy state: $z_i=1$ if the species is present and
+  $z_i=0$ if it is absent.
+- $\psi_i=P(z_i=1)$ is the probability that site $i$ is occupied.
+- $y_{ij}$ is the observation: 1 if the species is detected on survey $j$, otherwise 0.
+- $p_{ij}=P(y_{ij}=1\mid z_i=1)$ is detection probability conditional on presence.
+  Multiplication by $z_i$ makes detection impossible when the site is unoccupied.
+:::
+
+Replication at a site identifies detection probability only under explicit closure
+and detection assumptions.
+
+::: {.callout-tip title="Further reading"}
+::: {.compact}
+MacKenzie et al. (2002), "Estimating site occupancy rates when detection
+probabilities are less than one," *Ecology*, **83**, 2248--2255.
+[DOI link](https://doi.org/10.1890/0012-9658%282002%29083%5B2248%3AESORWD%5D2.0.CO%3B2)
+
+MacKenzie et al. (2006), *Occupancy Estimation and Modeling: Inferring Patterns
+and Dynamics of Species Occurrence*. Elsevier. ISBN: 978-0-12-088766-8.
+:::
+:::
+
+## Fitting occupancy models in R
+
+Both packages require a detection-history matrix (sites $\times$ repeat surveys),
+site covariates and, optionally, survey-level detection covariates.
+
+::: {.columns}
+::: {.column width="49%"}
+### `unmarked`
+
+[`unmarked`](https://cran.r-project.org/package=unmarked) provides likelihood-based
+models for occurrence and abundance from repeated surveys. For basic single-season
+occupancy:
+
+::: {.small-code}
+```{r}
+#| eval: false
+library(unmarked)
+
+umf <- unmarkedFrameOccu(
+  y = detection_history,
+  siteCovs = site_covariates,
+  obsCovs = survey_covariates
+)
+
+fit <- occu(
+  ~ wind + survey_date       # detection model
+  ~ forest + elevation,      # occupancy model
+  data = umf
+)
+```
+:::
+
+It also includes multi-season occupancy, N-mixture and distance-sampling models.
+:::
+
+::: {.column width="49%"}
+### `spOccupancy`
+
+[`spOccupancy`](https://cran.r-project.org/package=spOccupancy) is useful when the
+occupancy process retains **spatial dependence**, or for multi-species and integrated
+occupancy analyses.
+
+- `PGOcc()` fits a single-species non-spatial occupancy model;
+- `spPGOcc()` adds a spatial occupancy process;
+- `msPGOcc()` and `spMsPGOcc()` extend this to multiple species;
+- `predict()` maps fitted occupancy or detection probabilities.
+
+Its models are fitted using MCMC. The underlying inferential framework is introduced
+in the final class; the ecological split between occupancy and detection is the same.
+
+::: {.tiny}
+**Practical workshop:** [Part 1: fitting and goodness-of-fit](https://jamesepaterson.weebly.com/blog/introduction-to-occupancy-models-in-r);  
+[Part 2: comparison and model-averaged predictions](https://jamesepaterson.github.io/jamespatersonblog/2020-11-09_occupancy_part2.html)
+:::
+:::
+:::
+
+# Estimating animal density
+
+## Counts are rarely complete censuses
+
+The number of animals detected usually differs from the number present because
+detection is imperfect. Density models connect observations to abundance through
+an explicit detection process.
+
+$$\text{observed detections}=\text{animals present}\times\text{detection process}.$$
+
+Without information about detection, low counts can mean low density, low
+detectability or both.
+
+## Main approaches to animal density
+
+::: {.tiny}
+| Data collected | Detection information | Common model class | Key reference |
+|---|---|---|---|
+| Distances from transects or points | Detection declines with distance | Distance sampling | [Buckland et al. (2015)](https://doi.org/10.1007/978-3-319-19219-2) |
+| Individual encounter histories | Repeated detection of marked animals | Capture-recapture | [Otis et al. (1978)](https://pubs.usgs.gov/publication/70119899) |
+| Encounters plus detector locations | Spatial recaptures identify activity centres | Spatial capture-recapture | [Efford (2004)](https://doi.org/10.1111/j.0030-1299.2004.13043.x)<br>[Efford, *Spatially Explicit Capture-Recapture*](https://murrayefford.github.io/SECRbook/)<br>Royle et al., *Spatial Capture-Recapture* (ISBN-13: 978-0124059399) |
+| Repeated unmarked counts | Replication plus closure assumptions | N-mixture models | [Royle (2004)](https://doi.org/10.1111/j.0006-341X.2004.00142.x) |
+| Acoustic or camera detections | Sensor-specific observation model | Cue counting, SCR or time-to-detection | [Marques et al. (2013)](https://doi.org/10.1111/brv.12001) |
+:::
+
+## Distance sampling
+
+Distance sampling models the detection function $g(y)$, where $y$ is distance
+from the transect or point.
+
+The core idea is that animals farther from the observer are less likely to be
+detected. The fitted detection function estimates the effective area searched.
+
+## Case study: deer line-transect distances
+
+Observers walked 24 transects of 2 km and recorded perpendicular distances to
+detected deer out to 200 m.
+
+```{r}
+#| echo: false
+#| fig-width: 9.8
+#| fig-height: 5.2
+#| out-width: "80%"
+hist(distance_dat$perpendicular_distance_m, breaks = seq(0, 200, by = 20),
+     col = adjustcolor(cols[1], 0.65), border = "white",
+     xlab = "Perpendicular distance (m)",
+     main = "Detected deer decline with distance from the transect")
+```
+
+## Fit a detection function
+
+```{r}
+#| echo: false
+#| fig-width: 12
+#| fig-height: 4.3
+#| out-width: "96%"
+library(Distance)
+
+deer_distances <- data.frame(
+  distance = distance_dat$perpendicular_distance_m
+)
+
+fit_hn <- ds(
+  data = deer_distances,
+  truncation = 200,
+  key = "hn",
+  adjustment = NULL
+)
+
+fit_hr <- ds(
+  data = deer_distances,
+  truncation = 200,
+  key = "hr",
+  adjustment = NULL
+)
+
+fit_unif_cos <- ds(
+  data = deer_distances,
+  truncation = 200,
+  key = "unif",
+  adjustment = "cos"
+)
+
+old_par <- par(mfrow = c(1, 3), mar = c(4, 4, 2.8, 0.6))
+plot(fit_hn$ddf, showpoints = FALSE, main = "Half-normal",
+     xlab = "Distance (m)", ylab = "Detection probability")
+plot(fit_hr$ddf, showpoints = FALSE, main = "Hazard-rate",
+     xlab = "Distance (m)", ylab = "Detection probability")
+plot(fit_unif_cos$ddf, showpoints = FALSE, main = "Uniform + cosine",
+     xlab = "Distance (m)", ylab = "Detection probability")
+par(old_par)
+```
+
+The AIC values are `r round(fit_hn$ddf$criterion, 1)` (half-normal),
+`r round(fit_hr$ddf$criterion, 1)` (hazard-rate) and
+`r round(fit_unif_cos$ddf$criterion, 1)` (uniform + cosine). Similar AIC values
+mean that model choice should also consider shape, assumptions and diagnostics.
+
+The density estimate combines the number detected, total transect effort and
+estimated detection probability within the covered region.
+
+## Code: fit and plot the detection functions
+
+::: {.columns}
+::: {.column width="49%"}
+::: {.small-code}
+```{r}
+#| eval: false
+library(Distance)
+
+# Distance expects a column named distance
+deer_distances <- data.frame(
+  distance = distance_dat$perpendicular_distance_m
+)
+
+# Fit three candidate detection functions
+fit_hn <- ds(deer_distances, truncation = 200,
+             key = "hn", adjustment = NULL)
+
+fit_hr <- ds(deer_distances, truncation = 200,
+             key = "hr", adjustment = NULL)
+
+fit_unif_cos <- ds(deer_distances, truncation = 200,
+                   key = "unif", adjustment = "cos")
+```
+:::
+:::
+
+::: {.column width="49%"}
+::: {.small-code}
+```{r}
+#| eval: false
+# Put the three fitted curves side by side
+old_par <- par(mfrow = c(1, 3),
+               mar = c(4, 4, 2.8, 0.6))
+
+plot(fit_hn$ddf, showpoints = FALSE,
+     main = "Half-normal", xlab = "Distance (m)",
+     ylab = "Detection probability")
+
+plot(fit_hr$ddf, showpoints = FALSE,
+     main = "Hazard-rate", xlab = "Distance (m)",
+     ylab = "Detection probability")
+
+plot(fit_unif_cos$ddf, showpoints = FALSE,
+     main = "Uniform + cosine", xlab = "Distance (m)",
+     ylab = "Detection probability")
+
+# Restore the previous graphics settings
+par(old_par)
+```
+:::
+:::
+:::
+
+## Distance-sampling assumptions {.smaller}
+
+Key assumptions include that the transects are distributed in space independently of the animal locations, and that:
+
+- animals on the line are detected with certainty;
+- distances are measured accurately;
+- animals are detected at their initial locations;
+
+Violations require design changes or model extensions, not only a different key function.
+
+Extensions to the conventional assumptions exist. Model based approaches that model explicitly density as a function of covariates, known as density surface models, were the subject of an earlier class. 
+
+## Capture-recapture
+
+Capture-recapture uses repeated encounters of identifiable animals. Recaptures
+provide information about detection probability, including animals never observed.
+
+::: {.columns}
+::: {.column width="48%"}
+### Lincoln--Petersen estimator
+
+For a closed population:
+
+$$\widehat N=\frac{MC}{R},$$
+
+where $M$ animals are marked initially, $C$ are caught on the second occasion,
+and $R$ of those are recaptures.
+:::
+
+::: {.column width="48%"}
+### Example
+
+- First occasion: mark $M=40$ animals.
+- Second occasion: catch $C=30$, including $R=10$ recaptures.
+- Estimated abundance: $\widehat N=40\times30/10=120$.
+- Only $40+(30-10)=60$ distinct animals were seen, implying about **60 unseen animals**.
+:::
+:::
+
+The recapture fraction, $R/C=10/30$, estimates the fraction of the population
+already marked, $M/N$. Few recaptures therefore imply a larger unseen population.
+Lincoln--Petersen assumes closure, equal capture probabilities, retained marks and
+complete mixing. Open-population models can also estimate survival, recruitment or
+movement.
+
+::: {.callout-tip title="Fitting richer models with RMark"}
+[`RMark`](https://cran.r-project.org/package=RMark) is a formula-based R interface
+to Program MARK. Students can supply individual encounter histories, model
+parameters such as detection probability ($p$) or apparent survival ($\Phi$) as
+functions of time, groups or covariates, and compare candidate models using AICc.
+
+A common workflow is `process.data()` $\rightarrow$ `make.design.data()`
+$\rightarrow$ `mark()` or `mark.wrapper()` $\rightarrow$ `model.table()` and
+predictions. It supports closed-population, Cormack--Jolly--Seber, multistate and
+many other capture--recapture models; the Program MARK engine is required.
+:::
+
+## Heterogeneous detection matters
+
+Animals with low detection probability contribute few or no encounters. If the
+model ignores detection heterogeneity, abundance can be underestimated.
+
+Useful covariates may describe effort, trap type, behaviour, sex or individual
+variation. The estimand also needs a clearly defined population, area and time window.
+
+## Spatial capture-recapture
+
+::: {.columns}
+::: {.column width="42%"}
+Spatial capture-recapture adds **detector locations** and latent **activity
+centres**. Detection declines with distance between an animal's activity centre
+and a detector.
+
+Repeated detections of the same individual at different traps reveal its spatial
+scale of detection. The model combines this information across animals to estimate
+density and define the sampled population spatially.
+
+::: {.callout-tip title="Software: the secr R package"}
+[`secr`](https://cran.r-project.org/package=secr) stores trap locations and
+individual spatial encounter histories in a `capthist` object. After constructing
+a habitat mask, `secr.fit()` estimates density ($D$), baseline detection and the
+distance scale of detection; formulas can include spatial or temporal covariates.
+:::
+:::
+
+::: {.column width="56%"}
+```{r}
+#| echo: false
+#| fig-width: 7.2
+#| fig-height: 5.7
+#| out-width: "100%"
+# A schematic trap array and two animals' spatial detections
+traps <- expand.grid(x = seq(1, 5), y = seq(1, 4))
+centres <- data.frame(x = c(2.15, 4.25), y = c(2.75, 2.05))
+detected <- list(c(7, 8, 12, 13), c(9, 14, 15, 19))
+animal_cols <- c(cols[1], cols[2])
+
+par(mar = c(3.2, 3.2, 1.0, 0.6), xaxs = "i", yaxs = "i")
+plot(traps$x, traps$y, type = "n", xlim = c(0.5, 5.5), ylim = c(0.5, 4.5),
+     asp = 1, xlab = "Easting", ylab = "Northing", axes = FALSE)
+axis(1, at = 1:5); axis(2, at = 1:4, las = 1); box()
+
+# Detection scale around each latent activity centre
+symbols(centres$x, centres$y, circles = c(1.35, 1.35), inches = FALSE,
+        add = TRUE, fg = adjustcolor(animal_cols, 0.45),
+        bg = adjustcolor(animal_cols, 0.07))
+
+# Link each animal to the traps where it was detected
+for (i in seq_len(nrow(centres))) {
+  idx <- detected[[i]]
+  segments(centres$x[i], centres$y[i], traps$x[idx], traps$y[idx],
+           col = adjustcolor(animal_cols[i], 0.58), lwd = 2)
+  points(traps$x[idx], traps$y[idx], pch = 21, cex = 1.55,
+         bg = adjustcolor(animal_cols[i], 0.85), col = "white", lwd = 1.2)
+}
+
+# All detectors and the unobserved activity centres
+points(traps$x, traps$y, pch = 22, cex = 1.05, bg = "white",
+       col = "grey25", lwd = 1.5)
+points(centres$x, centres$y, pch = 8, cex = 1.7,
+       col = animal_cols, lwd = 2.2)
+
+legend("topright", inset = 0.02, bty = "n", cex = 0.78,
+       legend = c("Detector (trap)", "Detection of animal 1",
+                  "Detection of animal 2", "Latent activity centre"),
+       pch = c(22, 21, 21, 8),
+       pt.bg = c("white", animal_cols[1], animal_cols[2], NA),
+       col = c("grey25", "white", "white", "grey20"),
+       pt.cex = c(1.05, 1.3, 1.3, 1.35))
+```
+:::
+:::
+
+## Repeated unmarked counts
+
+N-mixture models use repeated counts to separate latent abundance from detection:
+
+::: {.columns}
+::: {.column width="48%"}
+### Ecological process
+
+$$N_i\sim f(\lambda_i)$$
+
+- $N_i$: the **true but unobserved number of animals** at site $i$;
+- $f$: an abundance distribution, commonly Poisson or negative binomial;
+- $\lambda_i$: the **expected abundance** at site $i$, which can depend on site covariates.
+:::
+
+::: {.column width="48%"}
+### Observation process
+
+$$Y_{ij}\mid N_i\sim\text{Binomial}(N_i,p_{ij})$$
+
+- $Y_{ij}$: the **count observed** at site $i$ on visit $j$;
+- $p_{ij}$: the probability that each of the $N_i$ animals is detected on that visit;
+- $p_{ij}$ can depend on visit conditions or survey effort.
+:::
+:::
+
+Here, $i$ indexes sites and $j$ indexes repeated visits. Closure assumes that
+$N_i$ remains unchanged across those visits.
+
+They depend strongly on closure, the abundance distribution and the detection
+model. Sparse replication or unmodelled heterogeneity can make abundance weakly
+identified. Treat very large estimates as a diagnostic warning.
+
+## Density models are hierarchical observation models
+
+These methods distinguish:
+
+1. an ecological process governing abundance or density;
+2. an observation process governing detections.
+
+The same separation appears in occupancy models and many monitoring models. The
+information used to estimate detection depends on the design:
+
+- **repeated visits** inform detection probability in occupancy and repeated-count models;
+- **recorded distances** inform the detection function in distance sampling;
+- **spatial recaptures** inform detection and activity centres in spatial capture-recapture.
+
+Without such information, ecological occurrence or abundance can be confounded
+with imperfect detection.
+
+# Animal movement models
+
+**Section reference:** Hooten, Johnson, McClintock and Morales (2021),
+*Animal Movement*. Taylor & Francis Group. ISBN: 978-1-032-09718-3.
+
+**Movement-data repository:** [Movebank](https://www.movebank.org/) is a large,
+free online database for managing, sharing, analysing and archiving animal
+tracking data.
+
+## Movement data are ordered locations
+
+::: {.columns}
+::: {.column width="48%"}
+Telemetry records a sequence of locations, often with location error and irregular
+sampling intervals. From successive locations we derive step lengths and turning
+angles, but those derived values remain temporally dependent.
+
+Questions may concern space use, behavioural states, habitat selection, movement
+mechanisms or population connectivity.
+:::
+
+::: {.column width="52%"}
+```{r}
+#| echo: false
+#| fig-width: 7.2
+#| fig-height: 4.8
+#| out-width: "100%"
+s_prev <- c(0.35, 0.42)
+s_now  <- c(1.55, 0.62)
+s_next <- c(2.72, 1.48)
+
+plot(NA, xlim = c(0, 3.15), ylim = c(0, 1.85), asp = 1,
+     xlab = "East-west coordinate", ylab = "North-south coordinate",
+     main = "Movement geometry from three successive locations",
+     xaxs = "i", yaxs = "i")
+grid(col = "grey90", lty = 1)
+
+# Bearings of the incoming and outgoing steps
+incoming_bearing <- atan2(s_now[2] - s_prev[2], s_now[1] - s_prev[1])
+outgoing_bearing <- atan2(s_next[2] - s_now[2], s_next[1] - s_now[1])
+
+# Previous bearing continued beyond the current location
+reference_end <- s_now + 1.25 * c(cos(incoming_bearing),
+                                  sin(incoming_bearing))
+segments(s_now[1], s_now[2], reference_end[1], reference_end[2],
+         lty = 2, lwd = 2, col = "grey45")
+
+# Consecutive movement steps
+arrows(s_prev[1], s_prev[2], s_now[1], s_now[2],
+       length = 0.11, lwd = 4, col = cols[1])
+arrows(s_now[1], s_now[2], s_next[1], s_next[2],
+       length = 0.11, lwd = 4, col = cols[2])
+
+# Turning angle between the continued bearing and the next step
+angle_values <- seq(incoming_bearing, outgoing_bearing, length.out = 60)
+angle_radius <- 0.48
+lines(s_now[1] + angle_radius * cos(angle_values),
+      s_now[2] + angle_radius * sin(angle_values),
+      lwd = 3, col = cols[3])
+
+points(rbind(s_prev, s_now, s_next), pch = 21, cex = 1.65,
+       bg = "white", col = "grey20", lwd = 2)
+text(s_prev[1], s_prev[2] - 0.17, labels = expression(bold(s)[t-1]))
+text(s_now[1],  s_now[2]  - 0.18, labels = expression(bold(s)[t]))
+text(s_next[1], s_next[2] + 0.16, labels = expression(bold(s)[t+1]))
+text(mean(c(s_prev[1], s_now[1])), mean(c(s_prev[2], s_now[2])) + 0.16,
+     labels = expression(L[t]), col = cols[1], font = 2)
+text(mean(c(s_now[1], s_next[1])) + 0.08,
+     mean(c(s_now[2], s_next[2])) + 0.16,
+     labels = expression(L[t+1]), col = cols[2], font = 2)
+angle_mid <- mean(c(incoming_bearing, outgoing_bearing))
+text(s_now[1] + 0.68 * cos(angle_mid),
+     s_now[2] + 0.68 * sin(angle_mid),
+     labels = expression(theta[t]), col = cols[3], font = 2)
+legend("topleft",
+       legend = c("step length", "next step length", "turning angle",
+                  "continued previous bearing"),
+       col = c(cols[1], cols[2], cols[3], "grey45"),
+       lwd = c(4, 4, 3, 2), lty = c(1, 1, 1, 2),
+       bty = "n", cex = 0.78)
+```
+:::
+:::
+
+**Step length** is the distance between consecutive locations. The **turning
+angle** is the change in movement direction between two consecutive steps.
+
+::: {.tiny}
+**Methods overview:** Patterson et al. (2017), "Statistical modelling of individual
+animal movement: an overview of key methods and a discussion of practical
+challenges," *AStA Advances in Statistical Analysis*, **101**, 399--438.
+[DOI](https://doi.org/10.1007/s10182-017-0302-7)
+:::
+
+## Case study: an animal movement track
+
+```{r}
+#| echo: false
+#| fig-width: 8.0
+#| fig-height: 6.1
+#| out-width: "68%"
+state_cols <- c(foraging = cols[2], travelling = cols[1])
+plot(movement$x_m, movement$y_m, type = "l", col = "grey75", asp = 1,
+     xlab = "East-west position (m)", ylab = "North-south position (m)")
+points(movement$x_m, movement$y_m, pch = 16, cex = 0.65,
+       col = adjustcolor(state_cols[movement$simulated_state], 0.65))
+legend("topleft", legend = names(state_cols), col = state_cols, pch = 16, bty = "n")
+```
+
+The colours show the simulated states for teaching. In real telemetry data the
+behavioural state is usually unknown.
+
+## A path from steps and turns
+
+In discrete time, a movement path can be represented by:
+
+- a starting location;
+- step lengths between successive locations;
+- turning angles between successive movement directions.
+
+Long directed steps may indicate travel. Shorter, less directed steps may indicate
+area-restricted search, resting or foraging, depending on species and context.
+
+## Hidden Markov models {.smaller}
+
+A hidden Markov model assumes an unobserved behavioural state $S_t$ that evolves
+through a Markov transition matrix.
+
+Conditional on $S_t$, observed step lengths and turning angles follow state-specific
+distributions. The model estimates transition probabilities and the probability of
+each state through time.
+
+::: {.callout-tip title="R implementation"}
+[`moveHMM`](https://cran.r-project.org/package=moveHMM) provides tools to process
+tracks, fit movement HMMs, decode behavioural states and check fitted models.
+The next example uses `momentuHMM`, which supports additional data streams and more
+general model structures. See also Michelot, Langrock and Patterson (2016).
+[DOI](https://doi.org/10.1111/2041-210X.12578)
+:::
+
+## Fit a movement HMM
+
+::: {.columns}
+::: {.column width="42%"}
+::: {.small-code}
+```{r}
+#| eval: false
+library(momentuHMM)
+
+hmm_data <- prepData(movement, type = "UTM",
+                     coordNames = c("x_m", "y_m"))
+
+hmm_fit <- fitHMM(
+  data = hmm_data,
+  nbStates = 2,
+  dist = list(step = "gamma", angle = "vm"),
+  Par0 = list(step = c(25, 120, 20, 45),
+              angle = c(0.8, 0.2))
+)
+```
+:::
+:::
+
+::: {.column width="56%"}
+```{r}
+#| echo: false
+#| fig-width: 7.5
+#| fig-height: 4.2
+#| out-width: "100%"
+library(momentuHMM)
+
+hmm_data <- prepData(movement, type = "UTM",
+                     coordNames = c("x_m", "y_m"))
+hmm_fit <- fitHMM(
+  data = hmm_data,
+  nbStates = 2,
+  dist = list(step = "gamma", angle = "vm"),
+  Par0 = list(step = c(25, 120, 20, 45),
+              angle = c(0.8, 0.2))
+)
+
+step_par <- hmm_fit$mle$step
+angle_par <- hmm_fit$mle$angle
+step_x <- seq(0, 400, length.out = 500)
+angle_x <- seq(-pi, pi, length.out = 500)
+
+old_par <- par(mfrow = c(1, 2), mar = c(4, 4, 2.5, 0.7))
+plot(NA, xlim = range(step_x), ylim = c(0, 0.035),
+     xlab = "Step length (m)", ylab = "Density",
+     main = "Fitted step distributions")
+for (st in 1:2) {
+  mu <- step_par["mean", st]
+  sigma <- step_par["sd", st]
+  lines(step_x,
+        dgamma(step_x, shape = (mu / sigma)^2,
+               scale = sigma^2 / mu),
+        col = cols[st], lwd = 3)
+}
+legend("topright", c("State 1", "State 2"),
+       col = cols[1:2], lwd = 3, bty = "n", cex = 0.85)
+
+plot(NA, xlim = c(-pi, pi), ylim = c(0, 1.6),
+     xlab = "Turning angle (radians)", ylab = "Density",
+     main = "Fitted angle distributions")
+for (st in 1:2) {
+  kappa <- angle_par["concentration", st]
+  angle_density <- exp(kappa * cos(angle_x)) /
+    (2 * pi * besselI(kappa, 0))
+  lines(angle_x, angle_density, col = cols[st], lwd = 3)
+}
+legend("topright", c("State 1", "State 2"),
+       col = cols[1:2], lwd = 3, bty = "n", cex = 0.85)
+par(old_par)
+```
+:::
+:::
+
+```{r}
+#| include: false
+hmm_dropdown <- function(correct, choices) {
+  choices <- sample(choices)
+  names(choices) <- ifelse(choices == correct, "answer", "")
+  webexercises::mcq(choices)
+}
+set.seed(86)
+```
+
+::: {.compact}
+- State 2 has `r hmm_dropdown("longer", c("longer", "shorter", "similar"))` fitted step lengths than State 1.
+- State 2 turning angles are more concentrated near zero, indicating `r hmm_dropdown("stronger", c("stronger", "weaker", "similar"))` directional persistence.
+- State 2 is therefore more plausibly labelled `r hmm_dropdown("travelling", c("travelling", "foraging", "resting"))`, while State 1 is more plausibly foraging.
+:::
+
+State labels come from the fitted movement distributions and ecological knowledge,
+not from the numbers 1 and 2 themselves.
+
+## Interpreting HMM states carefully
+
+An HMM identifies recurring movement modes, not behaviour observed directly.
+
+- Different behaviours can produce similar steps and turns.
+- Sampling interval changes the apparent movement distribution.
+- A two-state model may compress several biological behaviours.
+- Covariates can affect state transitions as well as movement within states.
+
+Use independent behavioural observations when available.
+
+## State-space movement models
+
+::: {.columns}
+::: {.column width="42%"}
+State-space models separate the **latent true path** from the **observation
+process**:
+
+$$x_t=f(x_{t-1},\text{movement parameters})+\eta_t,$$
+$$y_t=x_t+\varepsilon_t.$$
+
+- $x_t$: unobserved true location at time $t$;
+- $y_t$: recorded GPS or Argos location;
+- $\eta_t$: movement or process variation;
+- $\varepsilon_t$: location-measurement error.
+
+They are useful with substantial location error, missing observations or movement
+dynamics expressed naturally in continuous space.
+
+::: {.callout-tip title="Further reading and implementation"}
+Patterson et al. (2008), "State-space models of individual animal movement,"
+*Trends in Ecology & Evolution*, **23**, 87--94.
+[DOI](https://doi.org/10.1016/j.tree.2007.10.009)
+
+[`aniMotum`](https://ianjonsen.r-universe.dev/aniMotum) fits continuous-time
+state-space and latent-variable movement models, including quality control and
+error-aware estimation for Argos and other telemetry data.
+:::
+:::
+
+::: {.column width="56%"}
+```{r}
+#| echo: false
+#| fig-width: 7.4
+#| fig-height: 5.2
+#| out-width: "100%"
+time_x <- 1:4
+latent_y <- rep(2.15, 4)
+observed_y <- rep(0.65, 4)
+
+par(mar = c(0.4, 0.4, 0.8, 0.4), xpd = NA)
+plot(NA, xlim = c(0.35, 4.65), ylim = c(0.15, 2.85),
+     axes = FALSE, xlab = "", ylab = "", asp = 1)
+
+# The latent movement process links successive true locations
+for (i in 1:3) {
+  arrows(time_x[i] + 0.16, latent_y[i],
+         time_x[i + 1] - 0.16, latent_y[i + 1],
+         length = 0.10, lwd = 2.5, col = cols[1])
+  text(i + 0.5, 2.38, expression(eta[t]),
+       col = cols[1], cex = 0.9)
+}
+
+# Each latent location generates a noisy observed location
+for (i in 1:4) {
+  arrows(time_x[i], latent_y[i] - 0.18,
+         time_x[i], observed_y[i] + 0.18,
+         length = 0.09, lwd = 2, lty = 2, col = cols[2])
+  text(time_x[i] + 0.19, 1.40, expression(epsilon[t]),
+       col = cols[2], cex = 0.82)
+}
+
+points(time_x, latent_y, pch = 21, cex = 2.3,
+       bg = adjustcolor(cols[1], 0.20), col = cols[1], lwd = 2.2)
+points(time_x, observed_y, pch = 22, cex = 2.05,
+       bg = adjustcolor(cols[2], 0.20), col = cols[2], lwd = 2.2)
+
+text(time_x, latent_y, labels = paste0("x", 1:4),
+     font = 2, cex = 0.82)
+text(time_x, observed_y, labels = paste0("y", 1:4),
+     font = 2, cex = 0.82)
+text(2.5, 2.72, "Latent movement process (unobserved)",
+     font = 2, col = cols[1])
+text(2.5, 0.20, "Recorded locations", font = 2, col = cols[2])
+```
+
+Solid arrows describe how the true path evolves. Dashed arrows describe how each
+true location produces a noisy observation.
+:::
+:::
+
+## Resource selection and step selection
+
+Resource-selection functions compare used locations with available locations.
+Integrated step-selection functions compare observed steps with alternative steps
+available from each previous position.
+
+Availability is part of the model. The resulting coefficients describe selection
+relative to that defined set, not habitat preference in an absolute sense.
+
+::: {.callout-tip title="Further reading"}
+Fieberg et al. (2021), "A 'How to' guide for interpreting parameters in
+habitat-selection analyses," *Journal of Animal Ecology*, **90**, 1027--1043.
+The paper provides examples and code for habitat/resource-selection functions,
+step-selection functions and integrated step-selection analyses.
+[https://doi.org/10.1111/1365-2656.13441](https://doi.org/10.1111/1365-2656.13441)
+
+**R entry points:**
+
+- A basic use--availability RSF can be fitted with `glm(used ~ covariates,
+  family = binomial)`; see the [`amt` RSF vignette](https://cran.r-project.org/web/packages/amt/vignettes/p3_rsf.html).
+- Matched used and available steps require conditional logistic regression;
+  `amt::fit_ssf()` and `amt::fit_issf()` wrap `survival::clogit()` in a movement
+  workflow. See the [`amt` SSF vignette](https://cran.r-project.org/web/packages/amt/vignettes/p4_SSF.html)
+  and [`fit_ssf()` documentation](https://search.r-project.org/CRAN/refmans/amt/html/fit_clogit.html).
+:::
+
+## Home range and utilization distributions
+
+Home-range methods estimate the region used by an animal or its utilization
+distribution. Kernel density estimates are descriptive and sensitive to bandwidth
+and autocorrelation.
+
+Mechanistic and autocorrelated models can represent temporal dependence explicitly.
+Match the estimator to the sampling schedule and the intended definition of space use.
+
+## Movement-model diagnostics
+
+Check whether simulations from the fitted model reproduce:
+
+- step-length and turning-angle distributions;
+- persistence and switching between movement modes;
+- spatial extent and revisitation patterns;
+- effects of irregular sampling and missing fixes;
+- location uncertainty.
+
+Matching marginal step distributions alone does not validate the path dynamics.
+
+# Penalized regression: why shrink coefficients?
+
+Penalized regression fits the response model while discouraging unnecessarily
+large coefficients:
+
+$$\underset{\beta}{\operatorname{minimize}}\;
+-\ell(\beta)+\lambda\,\operatorname{Penalty}(\beta).$$
+
+It can be useful in ecological studies with:
+
+- many correlated climate, habitat or remote-sensing predictors;
+- many candidate interactions, polynomial terms or basis functions;
+- genomic, eDNA or community predictors where $p$ approaches or exceeds $n$;
+- a prediction goal for which an ordinary model overfits the sampled sites.
+
+Penalization improves stability by accepting some bias to reduce variance. It does
+not repair poor sampling design, confounding or unmodelled spatial dependence.
+
+## Ridge, LASSO and elastic net
+
+::: {.compact}
+| Method | Penalty | Typical behaviour | When it may help |
+|---|---|---|---|
+| **Ridge** | $\sum_j\beta_j^2$ | Shrinks every coefficient; usually none become exactly zero | Many correlated predictors may each carry some signal |
+| **LASSO** | $\sum_j|\beta_j|$ | Produces a sparse model by setting some coefficients to zero | A smaller predictive set is desirable and predictors are not strongly interchangeable |
+| **Elastic net** | Mixture of ridge and LASSO | Combines shrinkage and sparsity; can retain groups of correlated predictors | Ecological covariates occur in correlated groups |
+:::
+
+The mixing parameter $\alpha$ controls the penalty type: ridge has $\alpha=0$,
+LASSO has $\alpha=1$, and elastic net uses $0<\alpha<1$. The tuning parameter
+$\lambda$ controls the overall strength of shrinkage.
+
+::: {.callout-warning title="Interpretation caveat"}
+A predictor receiving a non-zero coefficient is not automatically an important
+ecological cause. Selection can change across samples when predictors are strongly
+correlated.
+:::
+
+## Fitting penalized regression in R
+
+::: {.columns}
+::: {.column width="55%"}
+::: {.small-code}
+```{r}
+#| eval: false
+library(glmnet)
+
+# glmnet uses a predictor matrix and response vector
+x <- model.matrix(occurrence ~ ., data = habitat)[, -1]
+y <- habitat$occurrence
+
+# Define folds that keep nearby sites together
+fold_id <- habitat$spatial_block
+
+# Elastic net: alpha = 0.5
+enet_cv <- cv.glmnet(
+  x = x, y = y,
+  family = "binomial",
+  alpha = 0.5,
+  foldid = fold_id,
+  standardize = TRUE
+)
+
+plot(enet_cv)
+coef(enet_cv, s = "lambda.1se")
+predict(enet_cv, newx = x_new,
+        s = "lambda.1se", type = "response")
+```
+:::
+:::
+
+::: {.column width="43%"}
+**Practical workflow**
+
+1. Build the same response distribution and linear predictor you would otherwise
+   justify scientifically.
+2. Compare several $\alpha$ values using the **same** folds.
+3. Choose $\lambda$ by cross-validation; `lambda.1se` favours a more strongly
+   regularized model than `lambda.min`.
+4. Validate predictions on sites, regions or years not used for fitting.
+
+`glmnet` supports Gaussian, binomial, Poisson, multinomial and Cox models, among
+others. See the [official `glmnet` vignette](https://cran.r-project.org/package=glmnet)
+and Friedman, Hastie and Tibshirani (2010).
+[DOI](https://doi.org/10.18637/jss.v033.i01)
+:::
+:::
+
+# Machine learning methods
+
+Machine learning methods can model complex prediction functions using trees, boosting,
+neural networks or ensembles. They remain statistical models with assumptions about
+training data, loss functions and generalization.
+
+Use resampling that respects groups, space and time. Predictive accuracy does not by
+itself identify ecological mechanisms or causal effects.
+
+::: {.callout-tip title="Further reading"}
+::: {.compact}
+- **Boosted trees:** Elith, Leathwick and Hastie (2008), "A working guide to
+  boosted regression trees." [DOI](https://doi.org/10.1111/j.1365-2656.2008.01390.x)
+- **Random forests:** Cutler et al. (2007), "Random forests for classification
+  in ecology," *Ecology*. [DOI](https://doi.org/10.1890/07-0539.1)
+- **Machine and deep learning:** Pichler and Hartig (2023), "Machine learning
+  and deep learning---A review for ecologists," *Methods in Ecology and
+  Evolution*. [DOI](https://doi.org/10.1111/2041-210X.14061)
+- **Neural networks and deep learning:** Borowiec et al. (2022), "Deep learning
+  as a tool for ecology and evolution," *Methods in Ecology and Evolution*.
+  [DOI](https://doi.org/10.1111/2041-210X.13901)
+:::
+:::
+
+# Model choice and validation
+
+## Choose from the data-generating process
+
+Ask these questions in order:
+
+1. What is one observational unit? 
+2. Are these independent by design or not?
+3. Which values can the response take by design?
+4. How can zeros, thresholds or missing values arise or not in the data?
+5. Which feature of the conditional distribution (mean, variance, both, others?) answers the scientific question?
+6. What dependence remains among observations?
+
+Only then choose an approach to model the data
+
+## A practical decision map
+
+| Key feature | First candidate | Main diagnostic target |
+|---|---|---|
+| Excess zeros after allowing overdispersion | ZI or hurdle count model | zero frequency and positive counts |
+| Only positive counts sampled | zero-truncated count model | positive-count distribution |
+| Changing tails or spread | quantile or distributional regression | conditional calibration |
+| Coordinates are the response | point-process model | intensity and spatial interaction |
+| Ordered observations remain dependent | time-series or state-space model | innovation autocorrelation and forecasts |
+| Detections are an incomplete sample of animals | distance sampling or capture-recapture | detection probability and abundance |
+| Ordered animal locations define a path | HMM or movement state-space model | movement dynamics and location error |
+
+## Complexity must be justified
+
+Move towards a more sophisticated/specialized model when the data/design/setting requires it. 
+
+Add a special component when it represents a sampling mechanism, a scientific
+process or a persistent diagnostic failure.
+
+Avoid adding components only because software offers them. Models should be as complex as necessary, never more than that. 
+
+Weakly identified mixtures and over-flexible distributional models can fit the observed data while producing unuseful/unstable/uninterpretable explanations.
+
+## Compare models at the level of interest {.smaller}
+
+- Compare full predictive distributions when models differ in zero or variance components.
+- Use conditional predictions when the question concerns sampled groups.
+- Use marginal predictions when the question concerns a new population member.
+- For time series, compare genuine out-of-sample forecasts.
+- For point patterns, compare spatial summaries from simulated patterns.
+
+One AIC value cannot replace these checks.
+
+## Report the observation process
+
+A useful methods description states:
+
+- how sampling produced zeros, thresholds, censoring or missing observations;
+- the response support and chosen family;
+- every model component and its predictors;
+- dependence structures and offsets;
+- the prediction scale and conditioning used;
+- diagnostics targeted at the special feature.
+
+## Take-home messages
+
+1. Begin with how the data could have been generated and observed.
+2. Excess zeros, truncation and censoring describe different mechanisms.
+3. Mean regression can miss scientifically important changes in spread and tails.
+4. Point patterns and time series require models for their sampling geometry and dependence.
+5. Validate every component that made the model special.
+
+# Applied modelling challenge
+
+Each of the datasets created for this lecture via simulation are available for
+you to play with. In a group of 2-4 students, ideally 3, choose one (or several of these) and prepare a short analysis:
+
+- `moth_counts_zero_inflated.csv`
+- `infected_fish_truncated_counts.csv`
+- `fledgling_mass_distributional.csv`
+- `tree_point_pattern.csv`
+- `river_oxygen_time_series.csv`
+- `deer_distance_sampling.csv`
+- `animal_movement_track.csv`
+
+State the observation unit, support, special data feature, candidate model and one
+diagnostic that directly tests that feature.
+
+Extra challenge: search online for a real ecological dataset that includes the special feature that you selected for modelling. Use it to illustrate the methods, conducting a full analysis to be shared with your collegues. That is worth lots of extra points!
+
+[The final slide documents the data-generating code and links to the complete
+commented R script.](#data-generating-code)
+
+# Extra Slides
+
+## Extra slides index
+
+Each optional slide is linked from the relevant main-content slide and includes
+a button to return to that discussion.
+
+- [Zero-inflated versus hurdle likelihoods](#zi-hurdle-likelihoods)
+- [Offsets and exposure](#offsets-exposure)
+- [Tweedie versus two-part models](#tweedie-two-part)
+- [Randomized quantile residuals](#quantile-residuals)
+- [Irregular time intervals](#irregular-time)
+- [Data-generating code](#data-generating-code)
+
+## Zero-inflated versus hurdle likelihoods {#zi-hurdle-likelihoods}
+
+For a zero-inflated model:
+
+$$P(Y=0)=\pi+(1-\pi)f(0),$$
+$$P(Y=y>0)=(1-\pi)f(y).$$
+
+For a hurdle model:
+
+$$P(Y=0)=1-p,$$
+$$P(Y=y>0)=p\frac{f(y)}{1-f(0)}.$$
+
+The formulas show why the zero probability has different meanings.
+
+[Back to the zero-inflated versus hurdle comparison](#zi-hurdle-main){.nav-button .nav-button-back}
+
+## Offsets and exposure {#offsets-exposure}
+
+Ecological counts often reflect unequal observation time or sampled area. Include known
+exposure as an offset:
+
+$$\log E(Y_i)=X_i\beta+\log(t_i),$$
+
+where $t_i$ is the known observation effort or exposure for sampling unit $i$,
+such as trap-nights, transect length or sampled area.
+
+```{r}
+#| eval: false
+glmmTMB(
+  count ~ habitat + offset(log(trap_nights)) + (1 | site),
+  family = nbinom2,
+  data = surveys
+)
+```
+
+An offset has a fixed coefficient of one. Do not use it for an uncertain detection process.
+
+[Back to the competing count models](#count-models-main){.nav-button .nav-button-back}
+
+## Tweedie versus two-part models {#tweedie-two-part}
+
+The Tweedie family can represent a compound Poisson sum of positive continuous
+amounts. It naturally produces exact zeros and positive totals.
+
+A two-part model separately estimates occurrence and positive magnitude. Choose it
+when those processes need distinct covariates or interpretations. Choose a Tweedie
+model when one mean-variance relationship provides a defensible description of the total.
+
+::: {.callout-tip appearance="simple" .smaller}
+**Very advanced mixture-model example.** Mixtures for continuous values can be
+extended to accommodate both extra zeros and extreme values. Pereira, Menezes,
+Angélico and Marques (2026) develop a hierarchical Bayesian geostatistical model
+of this kind for sardine egg density in Portugal:
+[Spatial Statistics 76, 101064](https://doi.org/10.1016/j.spasta.2026.101064).
+:::
+
+[Back to zero-altered continuous data](#zero-altered-main){.nav-button .nav-button-back}
+
+## Randomized quantile residuals {#quantile-residuals}
+
+For a discrete response, draw within each fitted CDF step and transform the result
+to a standard-normal scale. Here this is done for the fitted zero-inflated
+negative-binomial moth model.
+
+::: {.columns}
+::: {.column width="51%"}
+::: {.small-code}
+```{r}
+#| eval: false
+# Obtain both fitted distribution components
+y <- moth$moths
+mu_hat <- predict(zinb_fit, type = "conditional")
+pi_hat <- predict(zinb_fit, type = "zprob")
+theta_hat <- sigma(zinb_fit)
+
+# CDF immediately below and at each observed count
+F_lower <- ifelse(
+  y == 0, 0,
+  pi_hat + (1 - pi_hat) *
+    pnbinom(y - 1, mu = mu_hat, size = theta_hat)
+)
+F_upper <- pi_hat + (1 - pi_hat) *
+  pnbinom(y, mu = mu_hat, size = theta_hat)
+
+# Randomize within the CDF step, then normalize
+set.seed(1918)
+u <- runif(length(y), F_lower, F_upper)
+rq_residual <- qnorm(u)
+
+# Inspect distributional shape and fitted-value patterns
+par(mfrow = c(1, 2))
+qqnorm(rq_residual); qqline(rq_residual, col = 2)
+plot(predict(zinb_fit, type = "response"), rq_residual)
+abline(h = 0, lty = 2, col = 2)
+```
+:::
+:::
+
+::: {.column width="47%"}
+```{r}
+#| echo: false
+#| fig-width: 7.0
+#| fig-height: 4.8
+#| out-width: "100%"
+y <- moth$moths
+mu_hat <- predict(zinb_fit, type = "conditional")
+pi_hat <- predict(zinb_fit, type = "zprob")
+theta_hat <- sigma(zinb_fit)
+F_lower <- ifelse(
+  y == 0, 0,
+  pi_hat + (1 - pi_hat) *
+    pnbinom(y - 1, mu = mu_hat, size = theta_hat)
+)
+F_upper <- pi_hat + (1 - pi_hat) *
+  pnbinom(y, mu = mu_hat, size = theta_hat)
+set.seed(1918)
+u <- runif(length(y), F_lower, F_upper)
+rq_residual <- qnorm(u)
+overall_hat <- predict(zinb_fit, type = "response")
+
+old_par <- par(mfrow = c(1, 2), mar = c(4, 4, 2.2, 0.8))
+qqnorm(rq_residual, pch = 16, cex = 0.55,
+       col = adjustcolor(cols[1], 0.55), main = "Normal Q-Q")
+qqline(rq_residual, col = cols[2], lwd = 2)
+plot(overall_hat, rq_residual, pch = 16, cex = 0.6,
+     col = adjustcolor(cols[1], 0.5),
+     xlab = "Fitted overall mean", ylab = "Randomized quantile residual",
+     main = "Residuals vs fitted")
+abline(h = 0, lty = 2, col = cols[2], lwd = 2)
+par(old_par)
+```
+
+Approximate normality and no systematic fitted-value pattern support the **full
+fitted distribution**, including its count and extra-zero components.
+:::
+:::
+
+[Back to diagnosing the complete zero-inflated model](#zero-diagnostics-main){.nav-button .nav-button-back}
+
+## Irregular time intervals {#irregular-time}
+
+An AR(1) correlation indexed by row number assumes equal intervals. With irregular
+times, use a continuous-time correlation structure such as:
+
+$$\text{Cor}(\varepsilon_t,\varepsilon_s)=\exp[-\phi|t-s|].$$
+
+```{r}
+#| eval: false
+gls(response ~ predictors,
+    correlation = corCAR1(form = ~ time), data = dat)
+```
+
+[Back to regression with autocorrelated errors](#time-correlation-main){.nav-button .nav-button-back}
+
+## Data-generating code {#data-generating-code}
+
+All seven teaching datasets are simulated. The complete commented script is:
+
+[Open `generate_aula19_data.R`](generate_aula19_data.R)
+
+Running the script in the Aula 19 folder recreates:
+
+- the moth, infected-fish and fledgling datasets;
+- the tree point pattern;
+- the river dissolved-oxygen time series;
+- the deer distance-sampling observations;
+- the animal movement track.
+
+[Back to the applied modelling challenge](#applied-modelling-challenge){.nav-button .nav-button-back}
+

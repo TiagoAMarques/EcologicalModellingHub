@@ -1,0 +1,63 @@
+.reveal .slides pre {
+  font-size: 0.68em !important;
+}
+
+.reveal .slides pre code {
+  font-size: 1em !important;
+  line-height: 1.22;
+}
+
+.reveal .slides .small-code pre {
+  font-size: 0.58em !important;
+}
+
+.reveal .slides .compact {
+  font-size: 0.88em;
+}
+
+.reveal .slides .tiny {
+  font-size: 0.72em;
+}
+
+.reveal .slides table {
+  margin-top: 0.55em;
+  margin-bottom: 0.55em;
+}
+
+/* Explicit navigation between the lecture and optional technical slides. */
+.reveal .slides a.nav-button {
+  display: inline-block;
+  width: fit-content;
+  padding: 0.34em 0.68em;
+  border: 2px solid #2878a8;
+  border-radius: 0.32em;
+  background: #eaf5fb;
+  color: #15557a !important;
+  font-size: 0.76em;
+  font-weight: 650;
+  line-height: 1.15;
+  text-decoration: none;
+}
+
+.reveal .slides a.nav-button:hover,
+.reveal .slides a.nav-button:focus {
+  background: #2878a8;
+  color: white !important;
+}
+
+.reveal .slides a.nav-button-back {
+  border-color: #5b6670;
+  background: #f1f3f5;
+  color: #374047 !important;
+}
+
+/* Use the whole slide height without centring the content as one block. */
+.reveal .slides section.slide.level2 {
+  display: flex !important;
+  flex-direction: column;
+  justify-content: space-evenly;
+  height: 100%;
+  top: 0 !important;
+  box-sizing: border-box;
+}
+

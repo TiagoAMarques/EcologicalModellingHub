@@ -1,0 +1,1887 @@
+---
+title: "Generalized linear and additive models"
+subtitle: "Matching ecological responses with distributions, links and flexible relationships"
+author: "Ecological Modelling"
+date: today
+date-format: "D MMMM YYYY"
+format:
+  revealjs:
+    theme: [default, model-selection.scss]
+    slide-number: c/t
+    progress: true
+    embed-resources: true
+    code-overflow: wrap
+    html-math-method: mathml
+    transition: fade
+    width: 1600
+    height: 900
+execute:
+  echo: true
+  warning: false
+  message: false
+  freeze: auto
+editor: source
+---
+
+```{r}
+#| label: setup
+#| include: false
+options(width = 82, scipen = 3)
+par(las = 1, bty = "l", mar = c(4.2, 4.4, 1.2, 0.7),
+    col = "#17324D", col.axis = "#17324D", col.lab = "#17324D")
+
+library(mgcv)
+library(knitr)
+
+data_dir <- file.path("..", "Aula 13 CharlesSucks ForestBirds",
+                      "Instructor", "TAMsSolution")
+birds <- read.csv(file.path(data_dir, "forest_birds_loyn.csv"))
+candidates <- read.csv(file.path(data_dir, "candidate_conservation_sites_500.csv"))
+
+grazing_levels <- c("light", "less than average", "average",
+                    "moderately heavy", "heavy")
+birds$grazing.intensity <- factor(birds$grazing.intensity,
+                                  levels = grazing_levels)
+candidates$grazing.intensity <- factor(candidates$grazing.intensity,
+                                       levels = grazing_levels)
+birds$log_area <- log(birds$patch.area)
+candidates$log_area <- log(candidates$patch.area)
+
+cols <- c("#0B7285", "#E07A2D", "#6A4C93", "#2A9D8F", "#C44536")
+rmse <- function(observed, predicted) sqrt(mean((observed - predicted)^2))
+mae <- function(observed, predicted) mean(abs(observed - predicted))
+
+lm_add <- lm(abundance ~ log_area + grazing.intensity, data = birds)
+lm_int <- lm(abundance ~ log_area * grazing.intensity, data = birds)
+gamma_glm <- glm(abundance ~ log_area + grazing.intensity,
+                 family = Gamma(link = "log"), data = birds)
+gamma_gam <- gam(abundance ~ s(log_area, k = 6) + grazing.intensity,
+                 family = Gamma(link = "log"), method = "REML", data = birds)
+
+crabs <- read.csv("horseshoe_crabs.csv")
+crabs$color <- factor(crabs$color,
+                      levels = c("light medium", "medium", "dark medium", "dark"))
+crabs$spine <- factor(crabs$spine,
+                      levels = c("both good", "one worn or broken",
+                                 "both worn or broken"))
+
+mites <- read.csv("oribatid_mite_occurrence.csv")
+mites$substrate <- factor(mites$substrate)
+mites$shrub <- ordered(mites$shrub)
+mites$topography <- factor(mites$topography)
+
+mite_glm <- glm(present ~ water_content, family = binomial, data = mites)
+mite_gam <- gam(present ~ s(water_content, k = 6),
+                family = binomial, method = "REML", data = mites)
+```
+
+## Learning goals
+
+By the end, you should be able to:
+  
+- identify the distribution, linear predictor and link in a GLM (or GAM);
+- choose a plausible GLM family from the response scale;
+- interpret coefficients on the link and response scales;
+- explain how a GAM estimates a smooth relationship;
+- check for the need and adequacy of GLMs and GAMs.
+
+::: {.callout-note}
+While today we change the model's mean and error structure, model selection and validation still apply. 
+:::
+
+
+# Why extend the linear model?
+
+
+## The linear-model warning
+
+```{r}
+#| echo: false
+#| fig-width: 10
+#| fig-height: 5.2
+#| out-width: "80%"
+lm_int_pred <- predict(lm_int, newdata = candidates)
+h <- hist(lm_int_pred, breaks = 20, probability = TRUE, plot = FALSE)
+bar_cols <- ifelse(h$mids < 0, "#C44536", "#6A4C93")
+plot(h, freq = FALSE, col = adjustcolor(bar_cols, alpha.f = 0.78),
+     border = "white", xlab = "Predicted mean abundance",
+     ylab = "Density", main = "Interaction linear model: 500 candidate sites")
+abline(v = 0, col = "#C44536", lty = 2, lwd = 3)
+rug(lm_int_pred[lm_int_pred < 0], col = "#C44536", lwd = 2)
+```
+
+The interaction linear model predicts negative mean abundance for
+`r sum(lm_int_pred < 0)` candidate sites. A Gaussian model with an identity link
+does not respect the lower boundary at zero.
+
+## The three parts of a GLM
+
+| Component | Question | Bird example |
+|---|---|---|
+| Random component | Which distribution describes variation around the mean? | Gamma |
+| Systematic component | Which predictors explain the mean? | log area and grazing |
+| Link function | How does the mean connect to the linear predictor? | logarithm |
+
+::: {.model-equation}
+Distribution: <i>Y</i><sub>i</sub> ∼ Gamma(μ<sub>i</sub>, φ)
+
+Link and predictor: log(μ<sub>i</sub>) = β<sub>0</sub> + β<sub>1</sub><i>x</i><sub>i</sub> + …
+:::
+
+The **response process** guides the random component. We then choose a link and
+construct the systematic component from the ecological question.
+
+## The linear model is already a GLM
+
+```{r}
+lm_fit  <- lm(abundance ~ log_area + grazing.intensity, data = birds)
+glm_fit <- glm(abundance ~ log_area + grazing.intensity,
+               family = gaussian(link = "identity"), data = birds)
+
+all.equal(coef(lm_fit), coef(glm_fit))
+```
+
+The familiar linear model uses:
+
+- a Gaussian distribution;
+- an identity link, so μ equals the linear predictor;
+- constant conditional variance.
+
+GLMs extend this structure. The linear model is simply a special case of a GLM.
+
+# Generalized linear models
+
+## Response scale and model structure
+
+| Ecological response | Key feature | Common starting model |
+|---|---|---|
+| Continuous, approximately Gaussian | symmetric residuals; roughly constant variance | Gaussian GLM |
+| Positive continuous measurement | right skew; variance rises with the mean | Gamma GLM |
+| Non-negative continuous measurement | right skew with possible exact zeros | Tweedie GLM |
+| Event count | non-negative integers from a defined exposure | Poisson or negative-binomial GLM |
+| Presence or successes from trials | binary outcome or proportion with a denominator | Binomial GLM |
+| Continuous proportion | strictly between zero and one; no denominator | Beta regression |
+| Unordered category | three or more mutually exclusive outcomes | Multinomial regression |
+
+::: {.small-note}
+Choose the family from the values the response can take and the sampling
+process, not only its histogram. Choose the family and link together:
+
+- the family represents conditional variation; the mean value conditional on the covariate values;
+- the link connects the mean or category probabilities to the linear predictor.
+
+**Tweedie note:** The Tweedie family includes both discrete and continuous
+distributions, but the usual Tweedie regression model is mainly used for
+**non-negative continuous data with exact zeros**.
+:::
+
+::: {.small-note}
+**Extra simulated analyses:** [counts](#extra-counts),
+[binomial trials](#extra-binomial), [continuous proportions](#extra-beta),
+[unordered behavioural states](#extra-multinomial), and
+[why simulate?](#extra-simulation).
+:::
+
+## Distribution choice
+
+| Family | Response support | Conditional variance | Typical link |
+|---|---|---|---|
+| Gaussian | all real values | constant | identity |
+| Gamma | positive continuous values | proportional to μ² | log |
+| Poisson | non-negative integers | equals μ | log |
+| Binomial | zero/one or proportions with denominators | depends on μ and trials | logit |
+| Beta | continuous values strictly between zero and one | depends on μ and precision | logit |
+| Multinomial | one of three or more categories | linked category probabilities | baseline-category logits |
+
+The family describes the response conditional on the predictors. It is not
+selected only by inspecting the marginal histogram. Beta and multinomial models
+usually require functions beyond base R's `glm()`.
+
+## Link functions
+
+The link transforms the conditional mean, not the observations:
+
+::: {.model-equation}
+<i>g</i>(μ<sub>i</sub>) = η<sub>i</sub> = β<sub>0</sub> + β<sub>1</sub><i>x</i><sub>i</sub> + …
+:::
+
+| Link | Constraint on fitted mean | Coefficient interpretation |
+|---|---|---|
+| Identity | none | additive difference |
+| Log | positive | multiplicative change after exponentiation |
+| Logit | between 0 and 1 | odds ratio after exponentiation |
+| Baseline-category logits | category probabilities sum to 1 | odds ratio for each category versus a reference |
+
+The inverse link converts η back to the response scale. A multinomial model has
+several linear predictors—normally one for each non-reference category.
+
+## Why the bird response is not Poisson
+
+```{r}
+head(birds$abundance, 10)
+```
+
+`abundance` is an average from repeated 20-minute counts. It contains decimals,
+so it is not an integer event count.
+
+- Poisson models describe counts such as 0, 1, 2, … from a defined exposure.
+- Averaging repeated counts changes the sampling distribution.
+- Positive continuous values make a Gamma GLM a useful teaching candidate.
+
+::: {.callout-important}
+“Abundance came from counts” does not by itself justify a Poisson likelihood for an averaged response.
+:::
+
+## A Gamma GLM for abundance
+
+```{r}
+gamma_glm <- glm(
+  abundance ~ log_area + grazing.intensity,
+  family = Gamma(link = "log"),
+  data = birds
+)
+
+glm_fit_summary <- data.frame(
+  Observations = nobs(gamma_glm),
+  Coefficients = length(coef(gamma_glm)),
+  Residual_deviance = deviance(gamma_glm),
+  Residual_df = df.residual(gamma_glm),
+  AIC = AIC(gamma_glm)
+)
+knitr::kable(glm_fit_summary, digits = c(0, 0, 2, 0, 1),
+             row.names = FALSE)
+```
+
+The log link guarantees positive fitted means. The Gamma variance increases as
+the expected abundance increases.
+
+## Exercise: family, link and predictions
+
+Fit three models using **only `log_area`**:
+
+```{r}
+#| eval: false
+m_default <- glm(abundance ~ log_area, data = birds)
+m_inverse <- glm(abundance ~ log_area, family = Gamma(), data = birds)
+m_log     <- glm(abundance ~ log_area,
+                 family = Gamma(link = "log"), data = birds)
+```
+
+Create a sequence spanning the observed `log_area` values. Predict from every
+model with `type = "response"`, then draw the three fitted curves over the data.
+
+::: {.callout-note}
+**Compare the predictions.** What model does `glm()` fit when `family` is
+omitted? How do the Gaussian identity, Gamma inverse and Gamma log links change
+the fitted shape? Which predictions remain positive and ecologically plausible?
+:::
+
+## Predictions from the three models
+
+```{r}
+#| echo: false
+#| fig-width: 10.5
+#| fig-height: 5.7
+#| out-width: "88%"
+m_default <- glm(abundance ~ log_area, data = birds)
+m_inverse <- glm(abundance ~ log_area, family = Gamma(), data = birds)
+m_log <- glm(abundance ~ log_area,
+             family = Gamma(link = "log"), data = birds)
+
+comparison_grid <- data.frame(
+  log_area = seq(min(birds$log_area), max(birds$log_area), length.out = 250)
+)
+comparison_predictions <- cbind(
+  `Gaussian / identity` = predict(m_default, comparison_grid, type = "response"),
+  `Gamma / inverse` = predict(m_inverse, comparison_grid, type = "response"),
+  `Gamma / log` = predict(m_log, comparison_grid, type = "response")
+)
+
+comparison_cols <- c("#0072B2", "#D55E00", "#009E73")
+comparison_lty <- c(1, 2, 3)
+plot(abundance ~ log_area, data = birds, pch = 19,
+     col = adjustcolor("grey25", alpha.f = 0.55),
+     xlab = "log(patch area)", ylab = "Mean abundance")
+matlines(comparison_grid$log_area, comparison_predictions,
+         col = comparison_cols, lty = comparison_lty, lwd = 4)
+legend("topleft", legend = colnames(comparison_predictions),
+       col = comparison_cols, lty = comparison_lty, lwd = 4,
+       bty = "n", title = "Model family / link")
+```
+
+::: {.callout-important}
+**Default behaviour:** when `family` is omitted, `glm()` uses the Gaussian
+family with an identity link. For the same formula and data, this gives the
+standard linear-model fit produced by `lm()`.
+:::
+
+The same linear predictor produces different response-scale shapes because each
+link function maps it back to mean abundance differently.
+
+## Coefficients on two scales
+
+```{r}
+glm_coef <- coef(summary(gamma_glm))
+glm_table <- data.frame(
+  Term = rownames(glm_coef),
+  Estimate_link = glm_coef[, "Estimate"],
+  SE = glm_coef[, "Std. Error"],
+  Multiplicative_effect = exp(glm_coef[, "Estimate"]),
+  row.names = NULL
+)
+knitr::kable(glm_table, digits = 3, row.names = FALSE)
+```
+
+- On the link scale, β coefficients add to log expected abundance.
+- On the response scale, `exp(β)` gives a ratio of expected abundances.
+- Factor coefficients compare each grazing category with the reference category.
+
+## Interpreting the area coefficient
+
+(this bit is extra confusing but life is what it is...)
+
+The predictor is `log_area`, and the GLM also uses a log link:
+
+::: {.model-equation}
+log(μ) = β<sub>0</sub> + β<sub>1</sub> log(area) + …
+:::
+
+This is a power relationship:
+
+::: {.model-equation}
+μ = exp(β<sub>0</sub>) × area<sup>β<sub>1</sub></sup> × …
+:::
+
+For a doubling of patch area, expected abundance changes by a factor of
+`r round(2^coef(gamma_glm)["log_area"], 2)`, conditional on grazing category.
+
+::: {.callout-tip}
+**Where does 1.16 come from?** Here β̂₁ =
+`r round(coef(gamma_glm)["log_area"], 4)`. Doubling area changes `log(area)` by
+`log(2)`, so the expected-mean ratio is
+exp(β̂₁ × log(2)) = 2^β̂₁ = `r round(2^coef(gamma_glm)["log_area"], 2)`:
+approximately **16% higher expected abundance**.
+:::
+
+## Grazing contrasts as ratios
+
+```{r}
+grazing_terms <- grep("^grazing", names(coef(gamma_glm)), value = TRUE)
+grazing_ratios <- data.frame(
+  Comparison = sub("grazing.intensity", "", grazing_terms),
+  Ratio_to_light = exp(coef(gamma_glm)[grazing_terms]),
+  row.names = NULL
+)
+knitr::kable(grazing_ratios, digits = 2, row.names = FALSE)
+```
+
+The heavy-grazing ratio of 0.40 means the model predicts 60% lower expected
+abundance than in the light-grazing reference category at the same patch area.
+
+Note: statistical uncertainty in these ratios must be considered. In other words, is the ratio "significantly" different from 1? 
+
+## Fitted Gamma relationship
+
+```{r}
+#| echo: false
+#| fig-width: 10.5
+#| fig-height: 5.5
+#| out-width: "84%"
+area_grid <- exp(seq(log(min(birds$patch.area)), log(max(birds$patch.area)),
+                     length.out = 180))
+new_gamma <- expand.grid(
+  patch.area = area_grid,
+  grazing.intensity = factor(grazing_levels, levels = grazing_levels)
+)
+new_gamma$log_area <- log(new_gamma$patch.area)
+new_gamma$fit <- predict(gamma_glm, newdata = new_gamma, type = "response")
+
+plot(abundance ~ patch.area, data = birds, log = "x", pch = 19,
+     col = cols[birds$grazing.intensity], xlab = "Patch area (ha, log scale)",
+     ylab = "Expected abundance")
+for (j in seq_along(grazing_levels)) {
+  z <- new_gamma$grazing.intensity == grazing_levels[j]
+  lines(new_gamma$patch.area[z], new_gamma$fit[z], col = cols[j], lwd = 3)
+}
+legend("topleft", grazing_levels, col = cols, lwd = 3, pch = 19,
+       bty = "n", cex = 0.78)
+```
+
+The link and transformed predictor jointly determine the curve on the original
+area scale.
+
+## Confidence intervals on the response scale {#confidence-response}
+
+```{r}
+example_sites <- data.frame(
+  patch.area = c(1, 10, 100),
+  grazing.intensity = factor(rep("light", 3), levels = grazing_levels)
+)
+example_sites$log_area <- log(example_sites$patch.area)
+
+link_prediction <- predict(gamma_glm, newdata = example_sites,
+                           type = "link", se.fit = TRUE)
+example_sites$fit <- exp(link_prediction$fit)
+example_sites$lower <- exp(link_prediction$fit - 1.96 * link_prediction$se.fit)
+example_sites$upper <- exp(link_prediction$fit + 1.96 * link_prediction$se.fit)
+knitr::kable(example_sites, digits = 2, row.names = FALSE)
+```
+
+Intervals are symmetric on the log scale and asymmetric after conversion to the
+response scale. These are intervals for the expected mean, not individual future observations.
+
+::: {.small-note}
+Curious why we do not construct the interval directly on the response scale?
+[See the optional explanation](#link-scale-intervals).
+:::
+
+## Standard GLM diagnostics
+
+```{r}
+#| echo: true
+#| fig-width: 10
+#| fig-height: 5.6
+#| out-width: "82%"
+par(mfrow = c(2, 2), mar = c(4, 4, 2, 1))
+plot(gamma_glm)
+par(mfrow = c(1, 1))
+```
+
+The plots remain diagnostic prompts. 
+
+They do not prove that the Gamma family or log link is correct. 
+
+The assumption about independence is still mostly something that the ecology answers, not a statistical diagnostic. 
+
+## GLM residuals: why several?
+
+Several residual definitions answer different diagnostic questions:
+
+| Residual | Definition or scale | Why it is useful diagnostically |
+|---|---|---|
+| Response residual | observed minus fitted response | remains in response units, making the size and direction of errors intuitive; its spread naturally changes when variance depends on the mean |
+| Pearson residual | discrepancy scaled by the model-based standard deviation | puts observations on a comparable variance scale; useful for detecting dispersion and remaining mean–variance structure |
+| Deviance residual | signed contribution to model deviance | measures disagreement using the fitted likelihood; highlights observations that the assumed distribution fits poorly |
+
+We have several residuals because no single version simultaneously preserves
+response units, accounts for the mean–variance relationship and reflects the
+likelihood used to fit the GLM.
+
+## GLM residuals: different scales
+
+```{r}
+glm_residual_example <- head(cbind(
+  response = residuals(gamma_glm, type = "response"),
+  pearson = residuals(gamma_glm, type = "pearson"),
+  deviance = residuals(gamma_glm, type = "deviance")
+))
+knitr::kable(glm_residual_example, digits = 2)
+```
+
+Different residuals allow to access different aspects of model adequacy.
+
+## Deviance residuals versus fitted values
+
+```{r}
+#| echo: false
+#| fig-width: 9.5
+#| fig-height: 5.2
+#| out-width: "76%"
+plot(fitted(gamma_glm), residuals(gamma_glm, type = "deviance"),
+     pch = 19, col = "#0B7285", xlab = "Fitted mean abundance",
+     ylab = "Deviance residual")
+abline(h = 0, col = "#C44536", lwd = 2)
+lines(lowess(fitted(gamma_glm), residuals(gamma_glm, type = "deviance")),
+      col = "#E07A2D", lwd = 3)
+```
+
+Look for curvature, changing spread, clusters and isolated observations.
+
+::: {.callout-tip}
+**Diagnostic focus:** Deviance residuals show which observations fit the
+assumed Gamma likelihood poorly.
+:::
+
+## Pearson residuals versus fitted values
+
+```{r}
+#| echo: false
+#| fig-width: 9.5
+#| fig-height: 5.2
+#| out-width: "76%"
+plot(fitted(gamma_glm), residuals(gamma_glm, type = "pearson"),
+     pch = 19, col = "#0B7285", xlab = "Fitted mean abundance",
+     ylab = "Pearson residual")
+abline(h = 0, col = "#C44536", lwd = 2)
+lines(lowess(fitted(gamma_glm), residuals(gamma_glm, type = "pearson")),
+      col = "#E07A2D", lwd = 3)
+```
+
+Look for curvature, changing spread, clusters and isolated observations.
+
+::: {.callout-tip}
+**Diagnostic focus:** Pearson residuals show whether the Gamma mean–variance
+relationship has adequately standardized the discrepancies.
+:::
+
+## Candidate-site predictions
+
+```{r}
+candidate_glm <- predict(gamma_glm, newdata = candidates, type = "response")
+prediction_ranges <- data.frame(
+  Model = c("Gaussian interaction LM", "Gamma additive GLM"),
+  Minimum = c(min(lm_int_pred), min(candidate_glm)),
+  Maximum = c(max(lm_int_pred), max(candidate_glm)),
+  Negative = c(sum(lm_int_pred < 0), sum(candidate_glm < 0))
+)
+knitr::kable(prediction_ranges, digits = 2, row.names = FALSE)
+```
+
+* The log link prevents negative fitted means. 
+
+* That mathematical constraint does
+not guarantee accurate predictions nor does it justify extrapolation. 
+
+* Extrapolation: Avoid if possible, proceed with extreme care if necessary.
+
+## Model comparison still needs a goal
+
+| Goal | Useful evidence |
+|---|---|
+| Estimate an association | effect size, interval, design assumptions |
+| Compare scientific hypotheses | candidate models, likelihood, AIC or tests |
+| Predict new observations | validation matched to the target population |
+| Check adequacy | residual patterns, influence, dispersion and sensitivity |
+
+* GLMs change the likelihood and link. 
+
+* But the model is still just a set of assumptions.
+
+* Ecological reasoning is crucial and model validation must occur.
+
+## GLM discussion
+
+Consider these possible responses, obtained from sampling birds. Site temperature and altitude are possible predictors
+
+1. number of birds detected during one survey;
+2. the % of O2 in samples of birds blood;
+3. bird feather size;
+4. whether a bird has one of 4 types of parasites, vs no parasites
+5. whether a threatened bird species was detected;
+6. proportion of occupied nest boxes out of those inspected.
+
+::: {.discussion}
+In pairs: For each response variable, propose a distribution and link. What additional information would you need before deciding?
+:::
+
+# Generalized additive models
+
+## Why relax the straight line?
+
+```{r}
+#| echo: false
+#| fig-width: 10
+#| fig-height: 5.3
+#| out-width: "80%"
+plot(abundance ~ log_area, data = birds, pch = 19, col = "#0B7285",
+     xlab = "Log patch area", ylab = "Abundance")
+abline(lm(abundance ~ log_area, data = birds), col = "#C44536", lwd = 3)
+lines(lowess(birds$log_area, birds$abundance), col = "#E07A2D", lwd = 3)
+legend("topleft", c("Linear fit", "Exploratory smooth"),
+       col = c("#C44536", "#E07A2D"), lwd = 3, bty = "n")
+```
+
+* A GLM can use a non-Gaussian distribution while retaining a straight-line
+predictor. 
+
+* A GAM allows the mean relationship itself to be non-linear (wiggly/smooth).
+
+## The GAM extension
+
+::: {.model-equation}
+log(μ<sub>i</sub>) = β<sub>0</sub> + <i>f</i>(log area<sub>i</sub>) + grazing effects
+:::
+
+The smooth function *f* is estimated from the data.
+
+- The response distribution and link still form a GLM structure.
+- Parametric terms remain useful for factors such as grazing.
+- Smoothness is controlled by a penalty, not chosen by drawing a curve by hand.
+
+## A smooth is built from basis functions
+
+::: {.model-equation}
+<i>f</i>(x) = b<sub>1</sub>(x)θ<sub>1</sub> + b<sub>2</sub>(x)θ<sub>2</sub> + … + b<sub>k</sub>(x)θ<sub>k</sub>
+:::
+
+```{r}
+#| echo: false
+#| fig-width: 11
+#| fig-height: 5.1
+#| out-width: "88%"
+x_basis <- seq(0, 1, length.out = 250)
+B <- splines::bs(x_basis, df = 5, degree = 3, intercept = TRUE)
+theta_demo <- c(-0.7, 1.1, -0.9, 1.0, 0.25)
+contributions <- sweep(B, 2, theta_demo, `*`)
+smooth_demo <- rowSums(contributions)
+basis_cols <- c("#0B7285", "#E07A2D", "#6A4C93", "#2A9D8F", "#C44536")
+
+par(mfrow = c(1, 2), mar = c(4.1, 4.2, 2.3, 0.7), bty = "l")
+matplot(x_basis, B, type = "l", lty = 1, lwd = 3, col = basis_cols,
+        xlab = "Predictor x", ylab = expression(b[j](x)),
+        main = "1. Simple basis functions")
+legend("topright", paste0("b", 1:5, "(x)"), col = basis_cols,
+       lty = 1, lwd = 3, bty = "n", cex = 0.78)
+
+matplot(x_basis, contributions, type = "l", lty = 1, lwd = 2,
+        col = adjustcolor(basis_cols, alpha.f = 0.75),
+        xlab = "Predictor x", ylab = "Contribution to f(x)",
+        main = "2. Weight each, then add vertically")
+abline(h = 0, col = "#9AA6AD", lty = 3)
+lines(x_basis, smooth_demo, col = "#17324D", lwd = 5)
+legend("bottomright", c(expression(theta[j] * b[j](x)),
+                         expression(f(x) == sum(theta[j] * b[j](x)))),
+       col = c("#6C7A86", "#17324D"), lty = 1, lwd = c(2, 5),
+       bty = "n", cex = 0.78)
+par(mfrow = c(1, 1))
+```
+
+* Each coloured curve on the left is basis function. 
+
+* Each coloured curve on the right is one weighted contribution. At every value
+of *x*, the model adds their heights
+
+* The thick dark line is the resulting smooth.
+
+::: {.tip}
+**Explore interactively:** [build and fit smooths in the GAM basis-functions Shiny app](https://tiagoamarques.github.io/GAMbasisfunctions/){target="_blank" rel="noopener noreferrer"}.
+:::
+
+## Basis size and effective degrees of freedom
+
+| Quantity | Meaning |
+|---|---|
+| `k` | upper limit on basis dimension chosen by the analyst |
+| smoothing parameter | strength of the wiggliness penalty |
+| edf near 1 | relationship is approximately linear |
+| larger edf | more curvature is supported |
+
+* Increasing `k` does not force a more complex curve when penalization works. 
+
+* A very small `k` can prevent the model from representing real structure.
+
+* Constraining k might help retain ecological realism
+
+## A Gamma GAM for abundance
+
+```{r}
+gamma_gam <- gam(
+  abundance ~ s(log_area, k = 6) + grazing.intensity,
+  family = Gamma(link = "log"),
+  method = "REML",
+  data = birds
+)
+
+gam_summary <- summary(gamma_gam)
+gam_fit_summary <- data.frame(
+  Observations = nobs(gamma_gam),
+  Total_edf = sum(gamma_gam$edf),
+  Deviance_explained = gam_summary$dev.expl,
+  AIC = AIC(gamma_gam)
+)
+knitr::kable(gam_fit_summary, digits = c(0, 2, 3, 1), row.names = FALSE)
+```
+
+`method = "REML"` estimates smoothness while penalizing unnecessary complexity.
+The fitted mean remains positive because the model retains the log link.
+
+::: {.tip}
+Curious about alternatives to the default smooth? See the optional slide on
+[other useful GAM basis functions](#other-gam-bases).
+:::
+
+## GAM parametric terms
+
+```{r}
+gam_parametric <- as.data.frame(summary(gamma_gam)$p.table)
+gam_parametric$Term <- rownames(gam_parametric)
+rownames(gam_parametric) <- NULL
+knitr::kable(gam_parametric[, c("Term", setdiff(names(gam_parametric), "Term"))],
+             digits = 3, row.names = FALSE)
+```
+
+These rows describe the intercept and grazing contrasts on the log-link scale.
+Exponentiating a grazing coefficient gives a ratio of expected abundances
+relative to light grazing.
+
+## GAM smooth term
+
+```{r}
+gam_smooth <- as.data.frame(summary(gamma_gam)$s.table)
+gam_smooth$Smooth <- rownames(gam_smooth)
+rownames(gam_smooth) <- NULL
+knitr::kable(gam_smooth[, c("Smooth", setdiff(names(gam_smooth), "Smooth"))],
+             digits = 3, row.names = FALSE)
+```
+
+Interpret the estimated shape and uncertainty. A small p-value does not describe - in any way - 
+the ecological form of the relationship.
+
+## The estimated smooth
+
+```{r}
+#| echo: false
+#| fig-width: 9.5
+#| fig-height: 5.4
+#| out-width: "76%"
+plot(gamma_gam, select = 1, se = TRUE,
+     col = "#0B7285", lwd = 3, rug = TRUE,
+     xlab = "Log patch area", ylab = "Partial effect on log mean abundance")
+abline(h = 0, col = "#C44536", lty = 2)
+```
+
+This is a partial effect on the link scale, centred around zero. It is not the
+predicted abundance curve by itself.
+
+## GAM predictions on the response scale
+
+```{r}
+#| echo: false
+#| fig-width: 10.5
+#| fig-height: 5.5
+#| out-width: "84%"
+gam_grid <- expand.grid(
+  patch.area = area_grid,
+  grazing.intensity = factor(grazing_levels, levels = grazing_levels)
+)
+gam_grid$log_area <- log(gam_grid$patch.area)
+gam_grid$fit <- predict(gamma_gam, newdata = gam_grid, type = "response")
+
+plot(abundance ~ patch.area, data = birds, log = "x", pch = 19,
+     col = cols[birds$grazing.intensity], xlab = "Patch area (ha, log scale)",
+     ylab = "Expected abundance")
+for (j in seq_along(grazing_levels)) {
+  z <- gam_grid$grazing.intensity == grazing_levels[j]
+  lines(gam_grid$patch.area[z], gam_grid$fit[z], col = cols[j], lwd = 3)
+}
+legend("topleft", grazing_levels, col = cols, lwd = 3, pch = 19,
+       bty = "n", cex = 0.78)
+```
+
+Predictions combine the smooth area effect with the parametric grazing contrasts.
+
+## GLM and GAM comparison
+
+```{r}
+gamma_comparison <- data.frame(
+  Model = c("Gamma GLM", "Gamma GAM"),
+  Parameters_or_edf = c(length(coef(gamma_glm)), sum(gamma_gam$edf)),
+  AIC = c(AIC(gamma_glm), AIC(gamma_gam)),
+  Deviance_explained = c(1 - summary(gamma_glm)$deviance / summary(gamma_glm)$null.deviance,
+                         summary(gamma_gam)$dev.expl)
+)
+knitr::kable(gamma_comparison, digits = c(0, 2, 1, 3), row.names = FALSE)
+```
+
+These comparisons use the same Gamma family and response. A lower AIC or higher
+deviance explained does not remove the need to inspect shape and validate predictions.
+
+## GAM diagnostics
+
+```{r}
+#| echo: true
+#| fig-width: 10
+#| fig-height: 5.6
+#| out-width: "82%"
+par(mfrow = c(2, 2), mar = c(4, 4, 2, 1))
+invisible(capture.output(gam.check(gamma_gam, rep = 0)))
+par(mfrow = c(1, 1))
+```
+
+Check residual structure and convergence. Use `mgcv::k.check(gamma_gam)` to ask
+whether `k` allowed enough flexibility. The k-index is a diagnostic prompt, not
+an automatic instruction to increase `k`.
+
+## Smoothness and overfitting
+
+GAM flexibility comes with safeguards and choices:
+
+- the basis sets the space of possible shapes;
+- the penalty shrinks unnecessary wiggliness;
+- REML estimates the smoothing parameter;
+- validation assesses transfer to new observations.
+
+With only 56 patches, highly detailed shapes are hard to estimate. Broad
+ecological patterns deserve more confidence than local bends supported by few observations.
+
+## Extrapolation remains dangerous
+
+```{r}
+range(birds$log_area)
+range(candidates$log_area)
+```
+
+Smooths behave least predictably beyond the observed predictor range. A curve
+can continue according to its boundary behaviour without ecological support.
+
+Check both separate ranges and unusual combinations of predictors before using
+candidate-site predictions.
+
+## Factor-specific smooths
+
+```{r}
+#| eval: false
+gam(
+  abundance ~ grazing.intensity +
+    s(log_area, by = grazing.intensity, k = 5),
+  family = Gamma(link = "log"),
+  method = "REML",
+  data = birds
+)
+```
+
+This model allows a different area curve for each grazing category. It demands
+substantial information within every category and can become unstable with 56 observations.
+
+Use factor-specific smooths only when the ecological question and replication
+support them.
+
+::: {.footer}
+[Pedersen, E. J., Miller, D. L., Simpson, G. L., & Ross, N. (2019). *Hierarchical generalized additive models in ecology: an introduction with mgcv*. PeerJ, 7, e6876.](https://doi.org/10.7717/peerj.6876)
+:::
+
+## What do the grazing-specific smooths look like?
+
+```{r}
+#| echo: false
+#| fig-width: 11
+#| fig-height: 6.2
+#| out-width: "91%"
+grazing_gam <- gam(
+  abundance ~ grazing.intensity +
+    s(log_area, by = grazing.intensity, k = 5),
+  family = Gamma(link = "log"), method = "REML", data = birds
+)
+
+smooth_table <- summary(grazing_gam)$s.table
+par(mfrow = c(2, 3), mar = c(3.7, 3.8, 2.5, 0.7), bty = "l")
+for (j in seq_along(grazing_levels)) {
+  level_j <- grazing_levels[j]
+  observed_j <- birds$grazing.intensity == level_j
+  grid_j <- data.frame(
+    log_area = seq(min(birds$log_area[observed_j]),
+                   max(birds$log_area[observed_j]), length.out = 150),
+    grazing.intensity = factor(level_j, levels = grazing_levels)
+  )
+  pred_j <- predict(grazing_gam, grid_j, type = "link", se.fit = TRUE)
+  fitted_j <- exp(pred_j$fit)
+  lower_j <- exp(pred_j$fit - 1.96 * pred_j$se.fit)
+  upper_j <- exp(pred_j$fit + 1.96 * pred_j$se.fit)
+  ylim_j <- range(c(birds$abundance[observed_j], lower_j, upper_j))
+
+  plot(birds$log_area[observed_j], birds$abundance[observed_j],
+       pch = 16, col = adjustcolor(cols[j], alpha.f = 0.55),
+       xlab = "log(patch area)", ylab = "Abundance", ylim = ylim_j,
+       main = paste0(level_j, "  (n = ", sum(observed_j),
+                     ", edf = ", round(smooth_table[j, "edf"], 1), ")"))
+  polygon(c(grid_j$log_area, rev(grid_j$log_area)),
+          c(lower_j, rev(upper_j)),
+          col = adjustcolor(cols[j], alpha.f = 0.17), border = NA)
+  points(birds$log_area[observed_j], birds$abundance[observed_j],
+         pch = 16, col = adjustcolor(cols[j], alpha.f = 0.55))
+  lines(grid_j$log_area, fitted_j, col = cols[j], lwd = 3)
+}
+plot.new()
+text(0, 0.72, "Separate curves use only\nthe observations in each level.",
+     adj = c(0, 0.5), col = "#17324D", cex = 1.05)
+text(0, 0.38, "Shading: approximate 95%\ninterval for the mean.",
+     adj = c(0, 0.5), col = "#17324D", cex = 1.05)
+par(mfrow = c(1, 1))
+```
+
+All five smooths have edf ≈ 1: penalization reduces them to approximately
+straight lines. With only 7–15 patches per grazing level, the model provides
+little evidence for separate curved relationships; the wide intervals make the
+uncertainty visible.
+
+## GAM discussion
+
+::: {.discussion}
+The fitted GAM suggests some curvature in the area relationship. Decide which
+claim is defensible:
+
+1. patch area has a non-linear causal effect;
+2. the conditional mean association is not well represented by a straight line;
+3. every bend in the fitted smooth describes a biological threshold.
+:::
+
+What evidence would strengthen the claim you selected?
+
+# Choosing and reporting a model
+
+## Linear model, GLM or GAM?
+
+| Question | Linear model | GLM | GAM |
+|---|---|---|---|
+| Is the response approximately Gaussian with constant variance? | suitable | possible through Gaussian family | possible with smooth terms |
+| Does the response require bounds or a mean-dependent variance? | often unsuitable | choose family and link | choose family, link and smooths |
+| Is a straight-line predictor plausible? | yes | yes on the link scale | no strong parametric shape required |
+| Is interpretation the priority? | direct coefficients | link-scale coefficients | shapes plus parametric terms |
+
+Start from the response process and ecological question. Add complexity only if you need it.
+
+## A unified workflow
+
+1. Define the response and sampling unit.
+2. Choose a plausible distribution and link.
+3. Specify predictors from ecological reasoning.
+4. Decide which relationships need parametric terms or smooths.
+5. Fit the model and inspect diagnostics.
+6. Assess sensitivity and validate for the target population.
+7. Report effects and predictions on an interpretable scale.
+
+The software call to fit a GAM model is one line of code. 
+
+But all the modelling decisions to obtain that line are fundamental.
+
+## Reporting checklist
+
+- response definition, units and sampling process;
+- family and link, with justification;
+- formula, transformations and factor reference levels;
+- coefficient ratios or smooth shapes with uncertainty;
+- residual, influence and dispersion checks;
+- validation design and target population;
+- extrapolation limits and causal limitations.
+
+For a GAM, also report the smoothing method, basis dimension and effective degrees of freedom.
+
+## Final messages
+
+- GLMs align the response distribution and fitted-mean constraints with the ecological measurement.
+- Links change coefficient interpretation and prediction scale.
+- GAMs replace selected straight-line terms with penalized smooth functions.
+- Greater flexibility increases the need for diagnostics, validation and ecological restraint.
+
+::: {.callout-important}
+Choose the model from the response process and question, then ask whether the data can support its complexity.
+:::
+
+## R reference
+
+```{r}
+#| eval: false
+glm(y ~ x1 + x2, family = Gamma(link = "log"), data = d)
+predict(model, newdata = nd, type = "response")
+residuals(model, type = "deviance")
+
+mgcv::gam(y ~ s(x, k = 6) + group,
+          family = Gamma(link = "log"), method = "REML", data = d)
+summary(model)
+plot(model, shade = TRUE)
+mgcv::gam.check(model)
+```
+
+The worked example uses the forest-bird data from the preceding model-validation class.
+
+## Optional note: Poisson overdispersion
+
+For a Poisson GLM, conditional variance equals the conditional mean. Ecological
+counts often vary more than this assumption allows.
+
+```{r}
+#| eval: false
+poisson_model <- glm(count ~ habitat + effort,
+                     family = poisson(link = "log"), data = surveys)
+
+dispersion_ratio <- sum(residuals(poisson_model, type = "pearson")^2) /
+  df.residual(poisson_model)
+```
+
+A large ratio suggests extra-Poisson variation. Investigate missing structure,
+dependence, zero inflation and sampling heterogeneity. A negative-binomial model
+is one possible response, not an automatic repair.
+
+## Optional note: binomial denominators
+
+```{r}
+#| eval: false
+# Presence or absence
+glm(present ~ habitat, family = binomial(link = "logit"), data = sites)
+
+# Occupied boxes out of boxes inspected
+glm(cbind(occupied, inspected - occupied) ~ habitat,
+    family = binomial(link = "logit"), data = boxes)
+```
+
+A proportion without its denominator loses information. Three successes out of
+five trials and 60 out of 100 have the same proportion but different precision.
+
+## Optional note: link-scale interpretation
+
+| Model and link | `exp(β)` represents |
+|---|---|
+| Gamma with log link | ratio of expected means |
+| Poisson with log link | rate or count ratio at equal exposure |
+| Binomial with logit link | odds ratio |
+
+Always state the comparison, predictor units and conditioning variables. Convert
+predictions to the response scale for ecological communication.
+
+# Final modelling challenge
+
+## Horseshoe crabs and satellite males
+
+During spawning, a female horseshoe crab arrives at the beach with an attached
+male. Other, unattached males may gather around the pair and compete for
+fertilizations; these are called **satellite males**.
+
+The data contain 173 nesting females observed on two Delaware beaches. For each
+female, researchers recorded her carapace width, weight, colour, spine condition
+and number of satellite males.
+
+::: {.callout-note}
+The ecological question is deliberately open: **which characteristics of a
+nesting female are associated with the expected number of satellite males?**
+:::
+
+<small>Source: Brockmann (1996), *Ethology* 102: 1–21. Data distributed in the
+CRAN package `CatDataAnalysis`, table 4.3. [Dataset documentation](https://search.r-project.org/CRAN/refmans/CatDataAnalysis/html/table_4.3.html).</small>
+
+## What is in the file?
+
+```{r}
+#| echo: true
+#| output-location: column-fragment
+crabs <- read.csv("horseshoe_crabs.csv")
+str(crabs)
+```
+
+| Variable | Meaning |
+|---|---|
+| `satell` | number of satellite males: the response |
+| `width` | female carapace width (cm) |
+| `weight_kg` | female body mass (kg) |
+| `color` | four ordered colour descriptions |
+| `spine` | three categories of spine condition |
+
+One row is one nesting female. There are no missing values.
+
+## A first look — then stop
+
+```{r}
+#| echo: false
+#| fig-width: 11
+#| fig-height: 5.3
+#| out-width: "88%"
+par(mfrow = c(1, 2), mar = c(4.2, 4.4, 1.2, 0.7))
+hist(crabs$satell, breaks = seq(-0.5, 15.5, 1),
+     col = adjustcolor(cols[1], alpha.f = 0.78), border = "white",
+     xlab = "Satellite males", ylab = "Number of females", main = "")
+plot(jitter(crabs$width, amount = 0.05),
+     jitter(crabs$satell, amount = 0.12),
+     pch = 16, col = adjustcolor(cols[1], alpha.f = 0.5),
+     xlab = "Carapace width (cm)", ylab = "Satellite males")
+par(mfrow = c(1, 1))
+```
+
+::: {.callout-tip}
+Keep `satell` as a count. Treat `color` and `spine` as factors initially. Check
+the relationship between width and weight before putting both in one model.
+:::
+
+Do not let the marginal plots choose the final model: the question concerns the
+conditional mean and its uncertainty.
+
+## The open modelling challenge
+
+Build a defensible analysis that progresses through three representations:
+
+1. **LM:** use it as a familiar baseline. What assumptions and predictions are
+   awkward for this response?
+2. **GLM:** choose and justify a count distribution and link. Check whether its
+   variance assumption is credible.
+3. **GAM:** allow one biologically plausible continuous effect to be smooth.
+   Does the estimated shape justify departing from a straight-line effect?
+
+You decide which predictors to retain, how to represent them, and how to compare
+the models. A smaller AIC is not, by itself, an ecological conclusion.
+
+## What should your answer contain?
+
+- a clearly stated ecological question and response;
+- an extensive exploratory data analysis;
+- the three fitted models, with concise justification for each change;
+- diagnostics appropriate to each model;
+- a response-scale plot comparing fitted relationships and uncertainty;
+- a short conclusion: what is supported, what remains uncertain, and where you
+  would not extrapolate.
+
+::: {.discussion}
+The strongest submission may conclude that the GAM adds little. Complexity is
+something to test and justify, not a required result.
+:::
+
+**Starting point:** `lm()`, `glm(..., family = poisson)`, and
+`mgcv::gam(..., family = poisson, method = "REML")`. If the Poisson variance
+assumption fails, investigate why before choosing an alternative.
+
+# Final mission 2: occurrence
+
+## A peatland in miniature
+
+Seventy small soil cores were collected in 1989 from a 2.5 × 10 m peatland area
+beside Lac Geai, Québec. Researchers counted 35 morphospecies of soil-dwelling
+oribatid mites and recorded local substrate and microhabitat conditions.
+
+For this mission, the response is whether the morphospecies coded **NCOR** was
+present in each core. It occurred in 35 of the 70 cores.
+
+::: {.callout-note}
+**Ecological question:** how does the probability of NCOR occurrence change
+along the peatland water-content gradient?
+:::
+
+<small>Source: Borcard, Legendre & Drapeau (1992), *Ecology* 73: 1045–1055;
+Borcard & Legendre (1994), *Environmental and Ecological Statistics* 1: 37–61.
+Data distributed in the CRAN package `vegan`.
+[Dataset documentation](https://search.r-project.org/CRAN/refmans/vegan/html/mite.html).</small>
+
+## The occurrence data
+
+| Variable | Meaning |
+|---|---|
+| `present` | NCOR absent (0) or present (1) |
+| `water_content` | substrate water content (g/L) |
+| `substrate_density` | dry substrate density (g/L) |
+| `substrate` | seven substrate categories |
+| `shrub` | ordered shrub-density category |
+| `topography` | blanket or hummock microtopography |
+| `x`, `y` | location within the sampling grid (m) |
+
+```{r}
+#| echo: true
+mites <- read.csv("oribatid_mite_occurrence.csv")
+table(mites$present)
+```
+
+The coordinates are supplied so that you can see the sampling design. A full
+spatial model is beyond today's mission.
+
+## A clue, not a fitted model
+
+```{r}
+#| echo: false
+#| fig-width: 10.5
+#| fig-height: 5.3
+#| out-width: "84%"
+set.seed(16)
+plot(mites$water_content, jitter(mites$present, amount = 0.055),
+     pch = 16, col = adjustcolor(cols[1], alpha.f = 0.5),
+     xlab = "Water content (g/L)", ylab = "NCOR occurrence",
+     yaxt = "n", ylim = c(-0.12, 1.12))
+axis(2, at = 0:1, labels = c("absent", "present"))
+bins <- cut(mites$water_content,
+            breaks = quantile(mites$water_content, probs = seq(0, 1, 0.2)),
+            include.lowest = TRUE)
+bin_x <- tapply(mites$water_content, bins, mean)
+bin_p <- tapply(mites$present, bins, mean)
+points(bin_x, bin_p, pch = 21, bg = cols[2], col = "white", cex = 2.1, lwd = 1.5)
+```
+
+The large points are observed proportions within five equal-frequency water
+content groups. They are descriptive summaries, not independent observations
+and not the GAM.
+
+::: {.callout-tip}
+A binary response calls for a binomial model. The open question is whether
+water content belongs in the linear predictor as `water_content` or
+`s(water_content)`.
+:::
+
+## The binary GLM–GAM mission
+
+1. Fit a binomial GLM with a linear water-content effect.
+2. Fit a binomial GAM with a modest basis dimension for water content.
+3. Compare predicted probabilities, uncertainty, diagnostics and support for
+   curvature—not just the two AIC values.
+4. Decide whether substrate density, substrate, shrubs or topography should be
+   considered, without turning 70 cores into an indiscriminate search.
+5. State the range over which your ecological conclusion is defensible.
+
+::: {.discussion}
+What would count as evidence that the GAM is justified? Specify the evidence
+before looking at the model summaries.
+:::
+
+Report occurrence **probabilities**, not only log-odds. Remember that nearby
+cores may be more alike; treating all 70 observations as independent is a
+limitation to acknowledge.
+
+## Instructor checkpoint: does the smooth earn its place?
+
+```{r}
+#| echo: false
+gam_tab <- data.frame(
+  Model = c("Binomial GLM: linear water effect",
+            "Binomial GAM: smooth water effect"),
+  AIC = round(c(AIC(mite_glm), AIC(mite_gam)), 1),
+  `effective df for water` = c(1, round(summary(mite_gam)$s.table[1, "edf"], 2)),
+  check.names = FALSE
+)
+kable(gam_tab, align = c("l", "r", "r"))
+```
+
+Here the GAM is not flexibility for its own sake:
+
+- the smooth uses about three effective degrees of freedom, not one;
+- its AIC is about `r round(AIC(mite_glm) - AIC(mite_gam), 1)` units lower;
+- the fitted shape captures a mid-gradient occurrence peak that the linear
+  logit cannot represent.
+
+This supports a nonlinear association. It does **not** establish a water-content
+mechanism or remove concern about spatial dependence.
+
+## The fitted ecological pattern
+
+```{r}
+#| echo: false
+#| fig-width: 10.5
+#| fig-height: 5.4
+#| out-width: "84%"
+nd <- data.frame(water_content = seq(min(mites$water_content),
+                                     max(mites$water_content), length.out = 250))
+p_glm <- predict(mite_glm, nd, type = "response")
+p_gam <- predict(mite_gam, nd, type = "link", se.fit = TRUE)
+plot(mites$water_content, jitter(mites$present, amount = 0.045),
+     pch = 16, col = adjustcolor("#6C7A86", alpha.f = 0.35),
+     xlab = "Water content (g/L)", ylab = "Probability of NCOR occurrence",
+     ylim = c(0, 1), yaxt = "n")
+axis(2, at = seq(0, 1, 0.25))
+polygon(c(nd$water_content, rev(nd$water_content)),
+        c(plogis(p_gam$fit - 1.96 * p_gam$se.fit),
+          rev(plogis(p_gam$fit + 1.96 * p_gam$se.fit))),
+        col = adjustcolor(cols[2], alpha.f = 0.18), border = NA)
+lines(nd$water_content, p_glm, col = cols[1], lwd = 3, lty = 2)
+lines(nd$water_content, plogis(p_gam$fit), col = cols[2], lwd = 4)
+legend("topright", c("Linear-logit GLM", "GAM smooth"),
+       col = c(cols[1], cols[2]), lty = c(2, 1), lwd = c(3, 4), bty = "n")
+```
+
+The smooth suggests that NCOR is most likely at intermediate-to-high water
+content, followed by a decline at the wettest sampled cores. The wide boundary
+uncertainty is a warning against turning the final bend into a precise threshold.
+
+## Optional: why use the link scale for intervals? {#link-scale-intervals}
+
+Point predictions are equivalent:
+
+::: {.model-equation}
+`predict(..., type = "response")` = exp(`predict(..., type = "link")`)
+:::
+
+The difference matters when constructing uncertainty intervals:
+
+- the model is linear and approximately normal on the **link scale**;
+- η̂ ± 1.96 SE(η̂) is therefore formed on that scale;
+- applying the inverse link gives positive, asymmetric response-scale limits;
+- a symmetric interval formed from a response-scale standard error uses a
+  delta-method approximation and can extend below zero.
+
+```{r}
+#| eval: false
+lp <- predict(model, newdata, type = "link", se.fit = TRUE)
+fit   <- exp(lp$fit)
+lower <- exp(lp$fit - 1.96 * lp$se.fit)
+upper <- exp(lp$fit + 1.96 * lp$se.fit)
+```
+
+[Return to the confidence-interval slide](#confidence-response).
+
+## Optional: other useful GAM basis functions {#other-gam-bases}
+
+The basis should reflect the structure of the ecological relationship—not just
+provide generic flexibility.
+
+| Structure in the predictor | Useful `mgcv` construction | Ecological example |
+|---|---|---|
+| General smooth relationship | `s(x)` (default thin-plate basis) | abundance along an environmental gradient |
+| Values must join at both ends | `s(x, bs = "cc")` | day of year, direction or time of day |
+| Smooth interaction on comparable scales | `s(x, z)` | a spatial surface using coordinates in the same units |
+| Interaction across different units/scales | `te(x, z)` | depth × temperature or space × time |
+| Interaction after retaining main effects | `ti(x, z)` | whether temperature modifies a separate depth effect |
+| Group-level deviations | `s(site, bs = "re")` | repeated observations from sites or species |
+| Complex geographic boundary | soap-film smooths | habitat inside a coastline or estuary |
+
+**Key distinction:** `k` controls the available basis dimension; `bs` or the
+choice of `s()`, `te()` and `ti()` determines the *kind of structure* that can
+be represented. Cyclic bases require meaningful end points, and tensor-product
+smooths require enough data across combinations of both predictors.
+
+[Return to the Gamma GAM slide](#a-gamma-gam-for-abundance).
+
+# Extra examples: learning from known truth {#extra-simulation}
+
+## Why simulate ecological data?
+
+With real data, the ecological truth is unknown. Simulation lets us define the
+truth first, generate observations from it, fit candidate models and measure
+what each analysis recovers.
+
+1. Specify a biologically interpretable mean process.
+2. Add observation-level variation from a chosen distribution.
+3. Fit the proposed model without using the hidden truth.
+4. Compare fitted effects and predictions with the values used to simulate.
+
+::: {.callout-important}
+Good performance on one simulation is an illustration, not a guarantee. Repeat
+the simulation to estimate bias, interval coverage and prediction error.
+:::
+
+[Return to response scale and model structure](#response-scale-and-model-structure).
+
+## Bird counts: known ecological process {#extra-counts}
+
+```{r}
+#| echo: false
+#| fig-width: 10.2
+#| fig-height: 5.4
+#| out-width: "82%"
+set.seed(4101)
+n_count <- 240
+count_dat <- data.frame(
+  habitat = factor(sample(c("young", "mature"), n_count, TRUE)),
+  canopy = runif(n_count),
+  effort = runif(n_count, 0.5, 2)
+)
+count_truth <- c(intercept = log(2.2), habitatmature = 0.75, canopy = 0.90)
+count_eta <- count_truth["intercept"] +
+  count_truth["habitatmature"] * (count_dat$habitat == "mature") +
+  count_truth["canopy"] * count_dat$canopy + log(count_dat$effort)
+count_dat$true_mean <- exp(count_eta)
+count_dat$count <- rnbinom(n_count, mu = count_dat$true_mean, size = 1.6)
+
+plot(count ~ canopy, data = count_dat, pch = 19,
+     col = adjustcolor(ifelse(habitat == "mature", cols[1], cols[2]), 0.55),
+     xlab = "Canopy cover", ylab = "Bird count")
+legend("topleft", c("Mature forest", "Young forest"),
+       col = cols[1:2], pch = 19, bty = "n")
+```
+
+Counts increase with canopy cover and are higher in mature forest. Survey
+effort varies, and the negative-binomial simulation adds heterogeneity beyond
+Poisson sampling variation.
+
+[Return to response scale and model structure](#response-scale-and-model-structure).
+
+## Poisson versus negative binomial
+
+```{r}
+#| eval: false
+count_pois <- glm(count ~ habitat + canopy + offset(log(effort)),
+                  family = poisson, data = count_dat)
+count_nb <- MASS::glm.nb(count ~ habitat + canopy + offset(log(effort)),
+                         data = count_dat)
+```
+
+```{r}
+#| echo: false
+count_pois <- glm(count ~ habitat + canopy + offset(log(effort)),
+                  family = poisson, data = count_dat)
+count_nb <- MASS::glm.nb(count ~ habitat + canopy + offset(log(effort)),
+                         data = count_dat)
+count_dispersion <- sum(residuals(count_pois, type = "pearson")^2) /
+  df.residual(count_pois)
+count_results <- data.frame(
+  Quantity = c("Poisson dispersion ratio", "Poisson AIC", "Negative-binomial AIC",
+               "True mature/young mean ratio", "Estimated NB mean ratio"),
+  Value = c(count_dispersion, AIC(count_pois), AIC(count_nb),
+            exp(count_truth["habitatmature"]), exp(coef(count_nb)["habitatmature"]))
+)
+knitr::kable(count_results, digits = 2, row.names = FALSE)
+```
+
+The Poisson model assumes conditional variance equals the mean. Here its large
+dispersion ratio reveals the extra variation built into the simulation. The
+negative-binomial model retains the log-link interpretation while estimating an
+additional dispersion parameter.
+
+::: {.callout-tip}
+`exp(β)` is a conditional count ratio when effort and the other predictors are
+held constant. The offset converts unequal survey effort into a rate comparison.
+:::
+
+## Count data-generating process
+
+```{r}
+#| eval: false
+set.seed(4101)
+n <- 240
+d <- data.frame(
+  habitat = factor(sample(c("young", "mature"), n, TRUE)),
+  canopy = runif(n), effort = runif(n, 0.5, 2)
+)
+eta <- log(2.2) + 0.75 * (d$habitat == "mature") +
+  0.90 * d$canopy + log(d$effort)
+d$true_mean <- exp(eta)
+d$count <- rnbinom(n, mu = d$true_mean, size = 1.6)
+```
+
+::: {.callout-note}
+**Repeated-simulation challenge:** wrap generation and fitting in a function,
+run it 500–1000 times, and compare Poisson and negative-binomial bias, RMSE,
+interval coverage and false-positive rates. Vary the dispersion parameter.
+:::
+
+## Biomass totals: known ecological process
+
+```{r}
+#| include: false
+set.seed(4105)
+n_tw <- 240
+tweedie_dat <- data.frame(
+  habitat = factor(sample(c("young", "mature"), n_tw, replace = TRUE)),
+  canopy = runif(n_tw, 0.1, 0.95),
+  effort = runif(n_tw, 0.5, 2)
+)
+tweedie_eta <- log(1.2) + 0.55 * (tweedie_dat$habitat == "mature") +
+  0.80 * tweedie_dat$canopy + log(tweedie_dat$effort)
+tweedie_events <- rpois(n_tw, lambda = exp(tweedie_eta) / 1.5)
+tweedie_dat$biomass <- vapply(
+  tweedie_events,
+  function(k) if (k == 0) 0 else sum(rgamma(k, shape = 2, scale = 0.75)),
+  numeric(1)
+)
+tweedie_fit <- mgcv::gam(
+  biomass ~ habitat + canopy + offset(log(effort)),
+  family = mgcv::tw(link = "log"), method = "REML", data = tweedie_dat
+)
+```
+
+```{r}
+#| echo: false
+#| fig-width: 10.2
+#| fig-height: 5.2
+#| out-width: "82%"
+plot(biomass ~ canopy, data = tweedie_dat, pch = 19,
+     col = adjustcolor(ifelse(habitat == "mature", cols[1], cols[2]), 0.55),
+     xlab = "Canopy cover", ylab = "Total invertebrate biomass")
+legend("topleft", c("Mature forest", "Young forest"),
+       col = cols[1:2], pch = 19, bty = "n")
+```
+
+Biomass increases with canopy cover and is higher in mature forest. Some
+surveys record exactly zero biomass, while positive observations are continuous
+and right-skewed. Survey effort varies among sites.
+
+## Fitting the Tweedie model
+
+```{r}
+#| eval: false
+tweedie_fit <- mgcv::gam(
+  biomass ~ habitat + canopy + offset(log(effort)),
+  family = mgcv::tw(link = "log"), method = "REML", data = tweedie_dat
+)
+```
+
+```{r}
+#| echo: false
+tweedie_results <- data.frame(
+  Quantity = c("Exact zeros", "True mature/young mean ratio",
+               "Estimated Tweedie mean ratio"),
+  Value = c(sum(tweedie_dat$biomass == 0), exp(0.55),
+            exp(coef(tweedie_fit)["habitatmature"]))
+)
+knitr::kable(tweedie_results, digits = 2, row.names = FALSE)
+```
+
+The compound Poisson–Gamma process creates a point mass at zero and a continuous
+right-skewed distribution above zero. With a log link, `exp(β)` remains a
+conditional ratio of expected means.
+
+::: {.callout-tip}
+The Tweedie family can also be used for counts. Here it represents a
+non-negative continuous total with exact zeros.
+:::
+
+## Tweedie data-generating process
+
+```{r}
+#| eval: false
+set.seed(4105)
+n <- 240
+d <- data.frame(
+  habitat = factor(sample(c("young", "mature"), n, replace = TRUE)),
+  canopy = runif(n, 0.1, 0.95),
+  effort = runif(n, 0.5, 2)
+)
+eta <- log(1.2) + 0.55 * (d$habitat == "mature") +
+  0.80 * d$canopy + log(d$effort)
+events <- rpois(n, lambda = exp(eta) / 1.5)
+d$biomass <- vapply(
+  events,
+  function(k) if (k == 0) 0 else sum(rgamma(k, shape = 2, scale = 0.75)),
+  numeric(1)
+)
+```
+
+::: {.callout-note}
+**Repeated-simulation challenge:** compare recovery of the habitat and canopy
+effects as the zero frequency, positive-value skew and sample size change.
+Examine bias, interval coverage and prediction error.
+:::
+
+## Small-passerine hatching success {#extra-binomial}
+
+```{r}
+#| include: false
+set.seed(4102)
+n_nests <- 220
+nest_dat <- data.frame(
+  habitat = factor(sample(c("edge", "interior"), n_nests, TRUE)),
+  temperature_z = rnorm(n_nests),
+  eggs = sample(4:8, n_nests, TRUE)
+)
+nest_truth <- c(intercept = -0.35, habitatinterior = 0.70, temperature_z = -0.65)
+nest_eta <- nest_truth["intercept"] +
+  nest_truth["habitatinterior"] * (nest_dat$habitat == "interior") +
+  nest_truth["temperature_z"] * nest_dat$temperature_z
+nest_dat$true_p <- plogis(nest_eta)
+nest_dat$hatched <- rbinom(n_nests, nest_dat$eggs, nest_dat$true_p)
+nest_fit <- glm(cbind(hatched, eggs - hatched) ~ habitat + temperature_z,
+                family = binomial, data = nest_dat)
+
+nest_grid <- expand.grid(
+  temperature_z = seq(-2.5, 2.5, length.out = 180),
+  habitat = levels(nest_dat$habitat)
+)
+nest_grid$fit <- predict(nest_fit, nest_grid, type = "response")
+```
+
+:::: {.columns}
+
+::: {.column width="42%"}
+**Example nest records**
+
+```{r}
+#| echo: false
+nest_order <- order(nest_dat$eggs)
+nest_show <- nest_dat[nest_order[round(seq(1, n_nests, length.out = 6))], ]
+nest_show$failed <- nest_show$eggs - nest_show$hatched
+nest_show$proportion <- nest_show$hatched / nest_show$eggs
+knitr::kable(
+  nest_show[, c("habitat", "eggs", "hatched", "failed", "proportion")],
+  col.names = c("Habitat", "Eggs", "Hatched", "Failed", "Proportion"),
+  digits = 2, row.names = FALSE
+)
+```
+:::
+
+::: {.column width="58%"}
+**Fitted hatching probabilities**
+
+```{r}
+#| echo: false
+#| fig-width: 7.2
+#| fig-height: 5.3
+#| out-width: "100%"
+plot(hatched / eggs ~ temperature_z, data = nest_dat, pch = 19,
+     col = adjustcolor(ifelse(habitat == "interior", cols[1], cols[2]), 0.45),
+     xlab = "Temperature (standardized)", ylab = "Hatching proportion",
+     ylim = c(0, 1))
+for (j in seq_along(levels(nest_dat$habitat))) {
+  z <- nest_grid$habitat == levels(nest_dat$habitat)[j]
+  lines(nest_grid$temperature_z[z], nest_grid$fit[z], col = cols[j], lwd = 4)
+}
+legend("topright", c("Edge", "Interior"), col = cols[1:2], lwd = 4,
+       pch = 19, bty = "n")
+```
+:::
+
+::::
+
+This simulated study uses plausible small-passerine clutch sizes of 4–8 eggs.
+Each nest contributes both successes and a known number of trials. Larger nests
+therefore contain more information than smaller nests with the same observed
+proportion.
+
+[Return to response scale and model structure](#response-scale-and-model-structure).
+
+## Binomial interpretation and recovery
+
+```{r}
+#| eval: false
+nest_fit <- glm(cbind(hatched, eggs - hatched) ~ habitat + temperature_z,
+                family = binomial(link = "logit"), data = nest_dat)
+```
+
+```{r}
+#| echo: false
+nest_results <- data.frame(
+  Effect = c("Interior versus edge", "Temperature: +1 SD"),
+  True_odds_ratio = exp(nest_truth[c("habitatinterior", "temperature_z")]),
+  Estimated_odds_ratio = exp(coef(nest_fit)[c("habitatinterior", "temperature_z")])
+)
+knitr::kable(nest_results, digits = 2, row.names = FALSE)
+```
+
+The fitted odds ratios recover the direction and approximate size of the known
+effects. Predicted probabilities communicate the ecological result more clearly
+than odds ratios alone because the same odds ratio produces different
+probability changes at different baselines.
+
+::: {.callout-important}
+Do not analyse `hatched / eggs` as if every proportion had equal precision. Keep
+the numerator and denominator in `cbind(successes, failures)`.
+:::
+
+## Binomial data-generating process
+
+```{r}
+#| eval: false
+set.seed(4102)
+n <- 220
+d <- data.frame(
+  habitat = factor(sample(c("edge", "interior"), n, TRUE)),
+  temperature_z = rnorm(n), eggs = sample(4:8, n, TRUE)
+)
+eta <- -0.35 + 0.70 * (d$habitat == "interior") -
+  0.65 * d$temperature_z
+d$true_p <- plogis(eta)
+d$hatched <- rbinom(n, size = d$eggs, prob = d$true_p)
+```
+
+::: {.callout-note}
+**Repeated-simulation challenge:** repeat generation and fitting many times.
+Track coefficient bias, 95% interval coverage and probability RMSE. Then compare
+the correct binomial analysis with a model that discards the denominators.
+:::
+
+## Seagrass cover: a continuous proportion {#extra-beta}
+
+```{r}
+#| echo: false
+#| fig-width: 10.2
+#| fig-height: 5.4
+#| out-width: "82%"
+set.seed(4103)
+n_cover <- 260
+cover_dat <- data.frame(
+  light = runif(n_cover),
+  grazing = runif(n_cover)
+)
+cover_truth <- c(intercept = -0.70, light = 1.25, grazing = -1.00)
+cover_eta <- cover_truth["intercept"] + cover_truth["light"] * cover_dat$light +
+  cover_truth["grazing"] * cover_dat$grazing
+cover_dat$true_mean <- plogis(cover_eta)
+cover_precision <- 20
+cover_dat$cover <- rbeta(n_cover,
+                         cover_dat$true_mean * cover_precision,
+                         (1 - cover_dat$true_mean) * cover_precision)
+cover_fit <- mgcv::gam(cover ~ light + grazing,
+                       family = mgcv::betar(link = "logit"),
+                       method = "REML", data = cover_dat)
+
+cover_grid <- data.frame(light = seq(0, 1, length.out = 180), grazing = 0.5)
+cover_grid$truth <- plogis(cover_truth["intercept"] +
+                           cover_truth["light"] * cover_grid$light +
+                           cover_truth["grazing"] * cover_grid$grazing)
+cover_grid$fit <- predict(cover_fit, cover_grid, type = "response")
+plot(cover ~ light, data = cover_dat, pch = 19,
+     col = adjustcolor(cols[4], 0.40), xlab = "Available light",
+     ylab = "Proportion of seabed covered", ylim = c(0, 1))
+lines(cover_grid$light, cover_grid$truth, lwd = 4, lty = 2, col = "grey25")
+lines(cover_grid$light, cover_grid$fit, lwd = 4, col = cols[4])
+legend("topleft", c("Known mean at grazing = 0.5", "Fitted beta mean"),
+       col = c("grey25", cols[4]), lty = c(2, 1), lwd = 4, bty = "n")
+```
+
+Seagrass cover is measured continuously and lies strictly between zero and one.
+There is no trial denominator, so a binomial likelihood does not represent the
+measurement process.
+
+[Return to response scale and model structure](#response-scale-and-model-structure).
+
+## Beta-regression interpretation and recovery {.smaller}
+
+```{r}
+#| eval: false
+cover_fit <- mgcv::gam(cover ~ light + grazing,
+                       family = mgcv::betar(link = "logit"),
+                       method = "REML", data = cover_dat)
+```
+
+```{r}
+#| echo: false
+cover_results <- data.frame(
+  Effect = c("Available light", "Grazing pressure"),
+  True_coefficient = cover_truth[c("light", "grazing")],
+  Estimated_coefficient = coef(cover_fit)[c("light", "grazing")]
+)
+knitr::kable(cover_results, digits = 2, row.names = FALSE)
+```
+
+The logit link constrains the fitted mean to `(0, 1)`. Positive light and
+negative grazing effects are recovered on the link scale, while response-scale
+predictions show the expected cover directly.
+
+::: {.callout-tip}
+Standard beta regression excludes exact zeros and ones. Ecological cover data
+with structural absence or complete cover need a model that explicitly handles
+boundary values. Zero-one inflated models are more sophisticated options
+available for those cases.
+:::
+
+## Beta data-generating process
+
+```{r}
+#| eval: false
+set.seed(4103)
+n <- 260
+d <- data.frame(light = runif(n), grazing = runif(n))
+eta <- -0.70 + 1.25 * d$light - 1.00 * d$grazing
+d$true_mean <- plogis(eta)
+precision <- 20
+d$cover <- rbeta(
+  n,
+  shape1 = d$true_mean * precision,
+  shape2 = (1 - d$true_mean) * precision
+)
+```
+
+::: {.callout-note}
+**Repeated-simulation challenge:** repeat the beta regression and quantify bias,
+coverage and prediction error. Change the precision and sample size, then add
+zeros to discover when the standard beta likelihood fails.
+:::
+
+## Whale behavioural states: multinomial response {#extra-multinomial}
+
+```{r}
+#| eval: false
+whale_fit <- nnet::multinom(
+  behaviour ~ group_type + distance_z + depth_z + temperature_z,
+  data = whale_dat
+)
+```
+
+```{r}
+#| echo: false
+set.seed(4104)
+n_whale <- 700
+whale_dat <- data.frame(
+  group_type = factor(sample(c("sperm only", "mixed species"), n_whale, TRUE)),
+  distance_z = rnorm(n_whale),
+  depth_z = rnorm(n_whale),
+  temperature_z = rnorm(n_whale)
+)
+mixed <- whale_dat$group_type == "mixed species"
+eta_travel <- -0.35 + 0.25 * mixed + 0.55 * whale_dat$distance_z -
+  0.30 * whale_dat$depth_z - 0.20 * whale_dat$temperature_z
+eta_social <- -1.00 + 1.10 * mixed - 0.40 * whale_dat$distance_z +
+  0.35 * whale_dat$depth_z + 0.50 * whale_dat$temperature_z
+denom <- 1 + exp(eta_travel) + exp(eta_social)
+whale_prob <- cbind(foraging = 1 / denom,
+                    travelling = exp(eta_travel) / denom,
+                    socialising = exp(eta_social) / denom)
+whale_dat$behaviour <- factor(
+  apply(whale_prob, 1, function(p) sample(colnames(whale_prob), 1, prob = p)),
+  levels = c("foraging", "travelling", "socialising")
+)
+whale_fit <- nnet::multinom(
+  behaviour ~ group_type + distance_z + depth_z + temperature_z,
+  data = whale_dat, trace = FALSE
+)
+
+whale_at_mean <- data.frame(
+  group_type = factor(c("sperm only", "mixed species"),
+                      levels = levels(whale_dat$group_type)),
+  distance_z = 0, depth_z = 0, temperature_z = 0
+)
+whale_group_prob <- predict(whale_fit, whale_at_mean, type = "probs")
+knitr::kable(cbind(Group = whale_at_mean$group_type, whale_group_prob),
+             digits = 2, row.names = FALSE)
+```
+
+The outcome is one of three mutually exclusive, unordered states. Foraging is
+the baseline category; the model estimates separate logits for travelling and
+socialising relative to foraging.
+
+[Return to response scale and model structure](#response-scale-and-model-structure).
+
+## Environmental mediation of behavioural probabilities
+
+```{r}
+#| echo: false
+#| fig-width: 11
+#| fig-height: 5.3
+#| out-width: "88%"
+whale_grid <- expand.grid(
+  distance_z = seq(-2.5, 2.5, length.out = 180),
+  group_type = levels(whale_dat$group_type),
+  depth_z = 0, temperature_z = 0
+)
+whale_grid <- cbind(whale_grid,
+                    predict(whale_fit, whale_grid, type = "probs"))
+op <- par(mfrow = c(1, 2), mar = c(4, 4, 2, 1))
+for (g in levels(whale_dat$group_type)) {
+  z <- whale_grid$group_type == g
+  matplot(whale_grid$distance_z[z],
+          whale_grid[z, c("foraging", "travelling", "socialising")],
+          type = "l", lwd = 4, lty = 1:3, col = cols[1:3], ylim = c(0, 1),
+          xlab = "Distance to coast (standardized)",
+          ylab = "Predicted probability", main = g)
+}
+par(op)
+legend("bottom", inset = -0.02, xpd = NA, horiz = TRUE,
+       legend = c("Foraging", "Travelling", "Socialising"),
+       col = cols[1:3], lty = 1:3, lwd = 4, bty = "n")
+```
+
+Mixed-species groups have a higher socialising probability in the simulation,
+but the size of that difference depends on environmental covariates. Reporting
+category probabilities reveals this mediation more clearly than reporting two
+sets of baseline-category coefficients alone.
+
+## Multinomial data-generating process
+
+```{r}
+#| eval: false
+set.seed(4104)
+n <- 700
+d <- data.frame(
+  group = factor(sample(c("sperm only", "mixed species"), n, TRUE)),
+  distance_z = rnorm(n), depth_z = rnorm(n), temperature_z = rnorm(n)
+)
+mixed <- d$group == "mixed species"
+eta_travel <- -0.35 + 0.25 * mixed + 0.55 * d$distance_z -
+  0.30 * d$depth_z - 0.20 * d$temperature_z
+eta_social <- -1.00 + 1.10 * mixed - 0.40 * d$distance_z +
+  0.35 * d$depth_z + 0.50 * d$temperature_z
+denom <- 1 + exp(eta_travel) + exp(eta_social)
+P <- cbind(foraging = 1 / denom, travelling = exp(eta_travel) / denom,
+           socialising = exp(eta_social) / denom)
+d$behaviour <- apply(P, 1, function(p) sample(colnames(P), 1, prob = p))
+```
+
+::: {.callout-note}
+**Repeated-simulation challenge:** repeat the multinomial fit and evaluate
+coefficient bias, probability RMSE and classification calibration. Make one
+behaviour rare and examine convergence and uncertainty.
+:::
+
+## What the four simulations teach
+
+| Response process | Model feature that matters | Check against known truth |
+|---|---|---|
+| Bird event counts | log link, effort offset and extra-Poisson variation | count ratios, dispersion and predicted means |
+| Hatched eggs out of eggs laid | successes and failures retain the denominator | odds ratios and predicted probabilities |
+| Continuous seagrass cover | beta likelihood for values strictly inside `(0, 1)` | link-scale effects and mean cover |
+| Whale behavioural state | several category probabilities must sum to one | category contrasts and probability surfaces |
+
+Simulation separates two questions: whether software can fit a model and
+whether that model reliably recovers an ecological pattern under stated
+conditions. Vary sample size, effect strength and misspecification to explore
+where recovery fails.
+
+[Return to response scale and model structure](#response-scale-and-model-structure).
