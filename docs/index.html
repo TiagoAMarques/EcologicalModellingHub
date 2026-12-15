@@ -1,82 +1,38 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="The course hub for Modelação Ecológica: lectures, R learning, ecological datasets, interactive apps and student-created resources.">
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="The Modelação Ecológica course hub: lectures, R learning, ecological datasets, interactive apps and student-created resources.">
   <title>Modelação Ecológica · Course hub</title>
-  <link rel="stylesheet" href="assets/styles.css">
-  <script defer src="assets/app.js"></script>
+  <link rel="stylesheet" href="assets/styles.css?v=20261215-2"><script defer src="assets/app.js?v=20261215-2"></script>
 </head>
 <body>
-  <header class="site-header">
-    <a class="brand" href="#top" aria-label="Modelação Ecológica home"><span class="brand-mark" aria-hidden="true">ME</span><span>Modelação Ecológica</span></a>
-    <button class="menu-toggle" aria-expanded="false" aria-controls="main-nav">Menu</button>
-    <nav class="site-nav" id="main-nav" aria-label="Primary navigation">
-      <a href="#learn">Learning path</a><a href="lectures.html">Lectures</a><a href="#practice">Practice</a><a href="#student-work">Student work</a><a href="#contribute">Contribute</a>
-      <a class="nav-cta" href="https://github.com/TiagoAMarques/EcologicalModellingHub">GitHub repository</a>
-    </nav>
-  </header>
-
-  <main id="top">
-    <section class="hero">
-      <div>
-        <p class="eyebrow">Ecological questions · statistical models · reproducible R</p>
-        <h1>One place for the whole course</h1>
-        <p class="hero-lede">Lectures, guided R practice, interactive demonstrations, real ecological datasets and resources made by students—organized around the modelling journey rather than scattered across repositories.</p>
-        <div class="hero-actions"><a class="button primary" href="lectures.html">Open the course slides</a><a class="button secondary" href="#learn">Follow the learning path</a></div>
-      </div>
-      <aside class="hero-panel" aria-label="Course learning route">
-        <div class="route"><span>1</span><div><strong>Learn the workflow</strong><small>R, Quarto, visualization and reproducibility</small></div></div>
-        <div class="route"><span>2</span><div><strong>Build models</strong><small>LMs, GLMs, GAMs, mixed models and extensions</small></div></div>
-        <div class="route"><span>3</span><div><strong>Check the evidence</strong><small>Selection, diagnostics, validation and interpretation</small></div></div>
-        <div class="route"><span>4</span><div><strong>Share the work</strong><small>Reports, reusable data links and student contributions</small></div></div>
-      </aside>
-    </section>
-
-    <section class="principles" aria-label="How to use this hub">
-      <article><span>01</span><h2>Start with the ecological question</h2><p>Choose models from the response, sampling design and inferential goal—not from a favourite software function.</p></article>
-      <article><span>02</span><h2>Work reproducibly</h2><p>Use the supplied data and Quarto sources to reproduce figures, fits, diagnostics and conclusions.</p></article>
-      <article><span>03</span><h2>Learn together</h2><p>Student notes, model cards, corrections and new examples are part of the course knowledge base.</p></article>
-    </section>
-
-    <section class="section" id="learn">
-      <div class="section-heading"><div><p class="eyebrow">Learning path</p><h2>Move from R foundations to ecological inference</h2></div><p>Each resource has a distinct role. Use the sequence below when entering the course, or jump directly to the material you need.</p></div>
-      <div class="grid">
-        <article class="card"><p class="kicker">Begin here</p><h3>Introduction to R</h3><p>A guided introduction for students starting with R, RStudio and reproducible dynamic reports.</p><div class="tag-row"><span class="tag">R foundations</span><span class="tag">Quarto</span></div><div class="card-actions"><a class="card-link" href="https://github.com/TiagoAMarques/AnIntro2RTutorial">Open tutorial</a></div></article>
-        <article class="card"><p class="kicker">Core teaching</p><h3>Course lectures</h3><p>The lecture collection, with rendered slides plus the Quarto source, data and supporting files needed to reproduce them.</p><div class="tag-row"><span class="tag">Slides</span><span class="tag">Code</span><span class="tag">Data</span></div><div class="card-actions"><a class="card-link" href="lectures.html">Browse lectures</a></div></article>
-        <article class="card"><p class="kicker">Practice by solving</p><h3>escapeR</h3><p>An R package that turns ecological-statistics tasks into an escape-room game, from basic R to modelling and reproducible workflow.</p><div class="tag-row"><span class="tag">R package</span><span class="tag">Classroom game</span></div><div class="card-actions"><a class="card-link" href="https://github.com/TiagoAMarques/escapeR">Enter escapeR</a></div></article>
-      </div>
-    </section>
-
-    <section class="section alt" id="practice">
-      <div class="section-heading"><div><p class="eyebrow">Explore and practise</p><h2>Connect model ideas to data and visual intuition</h2></div><p>Use interactive demonstrations to understand mechanisms, then apply those ideas to documented ecological datasets.</p></div>
-      <div class="grid">
-        <article class="card"><p class="kicker">Data</p><h3>FAIR ecological datasets</h3><p>A curated discovery catalogue linking to ecological datasets at their original public sources, with modelling ideas and teaching context.</p><div class="card-actions"><a class="card-link" href="https://tiagoamarques.github.io/FAIREcologicalDatasetsForRegressionModels/">Explore datasets</a><a class="card-link" href="https://github.com/TiagoAMarques/FAIREcologicalDatasetsForRegressionModels">Source</a></div></article>
-        <article class="card"><p class="kicker">Interactive app</p><h3>Simple regression</h3><p>Explore how observations, fitted relationships and uncertainty interact in a simple regression setting.</p><div class="card-actions"><a class="card-link" href="https://github.com/TiagoAMarques/IllustratingSimpleRegression">Open repository</a></div></article>
-        <article class="card"><p class="kicker">Interactive app</p><h3>Null-hypothesis significance testing</h3><p>Use simulation and interaction to develop intuition for sampling variation, tests and statistical evidence.</p><div class="card-actions"><a class="card-link" href="https://github.com/TiagoAMarques/illustratingNHST">Open repository</a></div></article>
-        <article class="card"><p class="kicker">Interactive app</p><h3>GAM basis functions</h3><p>See how basis functions combine to form smooth relationships and how flexibility changes with the model specification.</p><div class="card-actions"><a class="card-link" href="https://github.com/TiagoAMarques/GAMbasisfunctions">Open repository</a></div></article>
-      </div>
-    </section>
-
-    <section class="section dark" id="student-work">
-      <div class="resource-band">
-        <div><p class="eyebrow" style="color:var(--moss)">Student-created resources</p><h2>The class contributes to the course</h2><p>These resources complement the formal lectures with alternative explanations, concise review tools and the perspective of students learning the material.</p></div>
-        <div class="resource-list">
-          <article class="resource-item"><h3>Ana Pedroso’s course notes</h3><p>A student-developed set of notes available as a web resource and as reproducible source material.</p><a href="https://tiagoamarques.github.io/EcologicalModelling/">Read the notes</a> · <a href="https://github.com/TiagoAMarques/EcologicalModelling">View source</a></article>
-          <article class="resource-item"><h3>Vincent Saflunds’ ecological model cards</h3><p>Compact model summaries designed to support comparison, recall and model choice.</p><a href="https://github.com/vincentsaflunds/eco-model-cards">Explore the model cards</a></article>
-        </div>
-      </div>
-    </section>
-
-    <section class="section alt" id="contribute">
-      <div class="contribute">
-        <div><p class="eyebrow">Keep improving the hub</p><h2>Questions, corrections and new resources are welcome</h2><p>This hub should evolve with the course. Report a broken link, suggest a clearer explanation, propose a dataset or interactive example, or share a resource that helped your group understand a model.</p><ol class="checklist"><li>Check whether a similar suggestion already exists.</li><li>Describe the lecture, resource or modelling topic concerned.</li><li>Explain the change and, when possible, provide a source or reproducible example.</li></ol></div>
-        <aside class="prompt"><h3>Students: add your voice</h3><p>Use Discussions for questions and ideas. Use an Issue for a concrete correction, broken link or proposed resource. Contributions can be small: a typo fix or a clearer example is useful.</p><div class="hero-actions"><a class="button primary" style="background:var(--moss);border-color:var(--moss);color:var(--ink)" href="https://github.com/TiagoAMarques/EcologicalModellingHub/discussions">Start a discussion</a><a class="button secondary" style="color:white;border-color:white" href="https://github.com/TiagoAMarques/EcologicalModellingHub/issues/new/choose">Suggest a change</a></div><p><small>Repository maintainers should enable GitHub Discussions after creating the repository.</small></p></aside>
-      </div>
-    </section>
-  </main>
-  <footer><p>Modelação Ecológica · Faculdade de Ciências da Universidade de Lisboa</p><p><a href="lectures.html">Lectures</a> · <a href="contribute.html">Contribution guide</a> · <a href="https://github.com/TiagoAMarques/EcologicalModellingHub">GitHub</a> · <span data-year>2026</span></p></footer>
-</body>
-</html>
-
+<header class="site-header"><a class="brand" href="#top"><span class="brand-mark">ME</span><span>Modelação Ecológica</span></a><button class="menu-toggle" aria-expanded="false" aria-controls="main-nav">Menu</button><nav class="site-nav" id="main-nav"><a href="#pathway">Course map</a><a href="lectures.html">Lectures</a><a href="#resources">Resources</a><a href="#student-work">Student work</a><a href="#contribute">Contribute</a><a class="nav-cta" href="https://github.com/TiagoAMarques/EcologicalModellingHub">GitHub repository</a></nav></header>
+<main id="top">
+  <section class="hero course-hero">
+    <div class="hero-copy"><p class="eyebrow">Ecological questions · statistical models · reproducible R</p><h1>Learn to model the processes behind ecological data</h1><p class="hero-lede">A single route through lectures, interactive demonstrations, real datasets, R practice and resources built by students.</p><div class="hero-actions"><a class="button primary" href="lectures.html">Open the course slides</a><a class="button secondary" href="#resources">Explore every resource</a></div><p class="hero-note"><strong>Modelação Ecológica · ME2026</strong><br>Faculdade de Ciências da Universidade de Lisboa</p></div>
+    <aside class="model-map" aria-label="From ecological observations to inference"><div class="map-heading"><span>THE MODELLING JOURNEY</span><strong>Observation → model → evidence</strong></div><svg viewBox="0 0 520 330" role="img" aria-label="Ecological observations connected through models to inference"><g class="grid-lines"><path d="M30 55H490M30 120H490M30 185H490M30 250H490"/><path d="M90 25V292M205 25V292M320 25V292M435 25V292"/></g><path class="smooth" d="M34 245 C105 250 115 205 176 211 C242 217 239 91 318 109 C377 123 403 62 488 58"/><path class="uncertainty" d="M34 265 C105 270 120 225 176 231 C242 237 244 112 318 130 C380 144 408 83 488 79 L488 37 C407 41 374 101 318 88 C238 69 238 197 176 190 C113 183 102 230 34 225 Z"/><g class="points"><circle cx="48" cy="237" r="6"/><circle cx="75" cy="260" r="5"/><circle cx="110" cy="218" r="7"/><circle cx="143" cy="229" r="5"/><circle cx="181" cy="201" r="7"/><circle cx="213" cy="223" r="5"/><circle cx="248" cy="159" r="6"/><circle cx="277" cy="113" r="5"/><circle cx="311" cy="125" r="7"/><circle cx="345" cy="104" r="5"/><circle cx="378" cy="115" r="6"/><circle cx="410" cy="76" r="5"/><circle cx="451" cy="67" r="7"/><circle cx="480" cy="49" r="5"/></g><g class="map-labels"><text x="34" y="315">FIELD DATA</text><text x="210" y="315">MODEL</text><text x="415" y="315">INFERENCE</text></g></svg><div class="map-stats"><div><strong>19</strong><span>course lectures</span></div><div><strong>8</strong><span>connected resources</span></div><div><strong>1</strong><span>reproducible workflow</span></div></div></aside>
+  </section>
+  <section class="principles"><article><span>01</span><h2>Question before software</h2><p>Begin with the ecological process, response and sampling design.</p></article><article><span>02</span><h2>Fit, diagnose, rethink</h2><p>A fitted model starts the scientific conversation; it does not end it.</p></article><article><span>03</span><h2>Make it reproducible</h2><p>Connect data, code, figures and interpretation in one inspectable workflow.</p></article></section>
+  <section class="pathway section" id="pathway"><div class="section-heading"><div><p class="eyebrow">Course map</p><h2>One modelling language, increasingly realistic data</h2></div><p>The course grows from the linear model by changing the response distribution, the shape of relationships and the dependence among observations.</p></div><div class="pathway-grid">
+    <article class="path-card foundation"><span class="path-index">01</span><p class="kicker">Foundations</p><h3>R, data and the linear model</h3><p>Build reproducible habits, visualize ecological patterns and learn what a statistical model claims.</p><div class="model-pills"><span>R</span><span>LM</span><span>ANOVA</span></div></article>
+    <article class="path-card extension"><span class="path-index">02</span><p class="kicker">Extend the mean</p><h3>GLMs and GAMs</h3><p>Match models to counts, occurrence and positive responses; replace straight lines with smooth relationships.</p><div class="model-pills"><span>GLM</span><span>GAM</span><span>links</span></div></article>
+    <article class="path-card dependence"><span class="path-index">03</span><p class="kicker">Respect dependence</p><h3>Mixed models</h3><p>Represent repeated observations and grouped survey designs through random effects.</p><div class="model-pills"><span>LMM</span><span>GLMM</span><span>GAMM</span></div></article>
+    <article class="path-card special"><span class="path-index">04</span><p class="kicker">Special structures</p><h3>Zeros, space, time and detection</h3><p>Recognize when the observation process demands a more specialized model.</p><div class="model-pills"><span>occupancy</span><span>movement</span><span>time series</span></div></article>
+  </div><div class="pathway-action"><a class="button primary" href="lectures.html">Browse the lecture sequence</a><p>Rendered HTML, Quarto source, data and supporting code are kept together.</p></div></section>
+  <section class="resource-section section alt" id="resources"><div class="section-heading"><div><p class="eyebrow">Resource collection</p><h2>Find the right resource for what you need to do</h2></div><p>Search across formal teaching, interactive tools, practice data and student-created study material.</p></div><div class="resource-controls"><label><span>Search resources</span><input id="resource-search" type="search" placeholder="Try ‘GAM’, ‘data’ or ‘R’…"></label><div class="filter-buttons"><button class="filter active" data-filter="all">All</button><button class="filter" data-filter="learn">Learn</button><button class="filter" data-filter="practice">Practise</button><button class="filter" data-filter="explore">Explore</button><button class="filter" data-filter="review">Review</button></div></div><p class="results-status" id="resource-status" aria-live="polite"></p><div class="resource-grid" id="resource-grid">
+    <article class="resource-card featured" data-category="learn" data-search="course lectures slides quarto glm gam mixed models"><div class="card-icon">SL</div><div><p class="kicker">Core teaching</p><h3>Course lectures</h3><p>The main course sequence, with rendered slides and the files required to reproduce them.</p><div class="tags"><span>Slides</span><span>Quarto</span><span>Data</span></div><a href="lectures.html">Browse lectures</a></div></article>
+    <article class="resource-card" data-category="learn" data-search="introduction R RStudio quarto tutorial foundations"><div class="card-icon">R</div><div><p class="kicker">Begin here</p><h3>Introduction to R</h3><p>A guided start with R, RStudio and reproducible dynamic reports.</p><div class="tags"><span>R foundations</span><span>Quarto</span></div><a href="https://github.com/TiagoAMarques/AnIntro2RTutorial">Open tutorial</a></div></article>
+    <article class="resource-card" data-category="practice" data-search="escapeR game R ecological statistics practice"><div class="card-icon">ER</div><div><p class="kicker">Practice by solving</p><h3>escapeR</h3><p>Ecological-statistics puzzles presented as an R escape-room game.</p><div class="tags"><span>R package</span><span>Game</span></div><a href="https://github.com/TiagoAMarques/escapeR">Enter escapeR</a></div></article>
+    <article class="resource-card featured-data" data-category="explore practice" data-search="FAIR ecological datasets real data models analysis"><div class="card-icon">FA</div><div><p class="kicker">Real ecological data</p><h3>FAIR dataset catalogue</h3><p>Find documented ecological datasets at their original public sources and choose one for modelling practice.</p><div class="tags"><span>Real data</span><span>FAIR</span><span>Projects</span></div><a href="https://tiagoamarques.github.io/FAIREcologicalDatasetsForRegressionModels/">Explore datasets</a></div></article>
+    <article class="resource-card" data-category="explore" data-search="simple regression shiny interactive linear model"><div class="card-icon">LM</div><div><p class="kicker">Interactive demonstration</p><h3>Simple regression</h3><p>Explore observations, fitted relationships and uncertainty interactively.</p><div class="tags"><span>Shiny</span><span>Regression</span></div><a href="https://github.com/TiagoAMarques/IllustratingSimpleRegression">Open app source</a></div></article>
+    <article class="resource-card" data-category="explore" data-search="NHST hypothesis testing simulation shiny significance"><div class="card-icon">HT</div><div><p class="kicker">Interactive demonstration</p><h3>Hypothesis testing</h3><p>Develop intuition for sampling variation, tests and statistical evidence.</p><div class="tags"><span>Shiny</span><span>Simulation</span></div><a href="https://github.com/TiagoAMarques/illustratingNHST">Open app source</a></div></article>
+    <article class="resource-card" data-category="explore" data-search="GAM smooth basis functions shiny additive models"><div class="card-icon">s(x)</div><div><p class="kicker">Interactive demonstration</p><h3>GAM basis functions</h3><p>See how basis functions combine to construct flexible smooth relationships.</p><div class="tags"><span>Shiny</span><span>GAM</span></div><a href="https://github.com/TiagoAMarques/GAMbasisfunctions">Open app source</a></div></article>
+    <article class="resource-card" data-category="review" data-search="Ana Pedroso notes student course notes review"><div class="card-icon">AP</div><div><p class="kicker">Made by a student</p><h3>Ana Pedroso’s notes</h3><p>A student-developed set of reproducible notes covering the course material.</p><div class="tags"><span>Notes</span><span>Review</span></div><a href="https://tiagoamarques.github.io/EcologicalModelling/">Read the notes</a></div></article>
+    <article class="resource-card" data-category="review" data-search="Vincent Saflunds model cards student review models"><div class="card-icon">VC</div><div><p class="kicker">Made by a student</p><h3>Ecological model cards</h3><p>Compact summaries that support model comparison, recall and revision.</p><div class="tags"><span>Model choice</span><span>Review</span></div><a href="https://github.com/vincentsaflunds/eco-model-cards">Explore model cards</a></div></article>
+  </div></section>
+  <section class="student-section" id="student-work"><div class="student-copy"><p class="eyebrow">Learning is collaborative</p><h2>The course grows when students explain, test and question it</h2><p>Ana’s notes and Vincent’s model cards are examples of students turning understanding into a resource that helps the next reader.</p><div class="hero-actions"><a class="button light" href="https://tiagoamarques.github.io/EcologicalModelling/">Read Ana’s notes</a><a class="button ghost" href="https://github.com/vincentsaflunds/eco-model-cards">Explore Vincent’s cards</a></div></div><div class="student-graphic"><div class="paper paper-one"><span>DATA</span><i></i><i></i><i></i></div><div class="paper paper-two"><span>MODEL</span><b>y ~ x</b></div><div class="paper paper-three"><span>EXPLAIN</span><em>?</em></div></div></section>
+  <section class="contribute-section section" id="contribute"><div><p class="eyebrow">Keep improving the hub</p><h2>Found something unclear—or something worth sharing?</h2><p>Report a broken link, ask about a modelling distinction, propose a dataset or add a resource that helped your group. Small contributions count.</p><div class="hero-actions"><a class="button primary" href="https://github.com/TiagoAMarques/EcologicalModellingHub/discussions">Start a discussion</a><a class="button secondary" href="https://github.com/TiagoAMarques/EcologicalModellingHub/issues/new/choose">Suggest a change</a></div></div><ol class="contribution-steps"><li><span>01</span><div><strong>Locate it</strong><p>Name the lecture, slide or resource.</p></div></li><li><span>02</span><div><strong>Explain it</strong><p>Say what is unclear, missing or useful.</p></div></li><li><span>03</span><div><strong>Support it</strong><p>Add wording, code or a source when possible.</p></div></li></ol></section>
+</main>
+<footer><p>Modelação Ecológica · Faculdade de Ciências da Universidade de Lisboa</p><p><a href="lectures.html">Lectures</a> · <a href="contribute.html">Contribution guide</a> · <a href="https://github.com/TiagoAMarques/EcologicalModellingHub">GitHub</a> · <span data-year>2026</span></p></footer>
+</body></html>
