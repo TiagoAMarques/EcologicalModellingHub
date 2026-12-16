@@ -1,0 +1,500 @@
+---
+pagetitle: "Ecological modelling after twenty classes"
+format:
+  revealjs:
+    theme: [default, ../Aula 16_17/model-selection.scss]
+    css: aula21-synthesis.css
+    slide-number: c/t
+    progress: true
+    embed-resources: true
+    html-math-method: mathml
+    transition: fade
+    width: 1600
+    height: 900
+    center: false
+editor: source
+---
+
+## {.title-slide .hero-slide}
+
+::: {.hero-grid}
+::: {.hero-copy}
+<p class="eyebrow">Aula 21 · Course synthesis</p>
+
+<h1>Ecological modelling after twenty classes</h1>
+
+<p class="hero-subtitle">Evidence, reproducibility and scientific judgement in the age of coding agents</p>
+
+<p class="hero-question">When software can fit almost anything, what must the ecologist still know?</p>
+
+<p class="hub-link cover-hub-link"><a href="https://tiagoamarques.github.io/EcologicalModellingHub/">Open the Modelação Ecológica course hub</a></p>
+:::
+
+::: {.hero-visual aria-label="Ecological observations connected to a fitted relationship and ecological interpretation"}
+<svg viewBox="0 0 640 500" role="img">
+  <path class="land" d="M30 405 C150 310 235 400 330 270 C410 160 500 205 615 85 L615 465 L30 465 Z"/>
+  <path class="uncertainty" d="M70 388 C185 345 250 329 340 248 C435 161 510 176 585 112 L585 185 C500 227 440 224 365 301 C275 393 180 410 70 440 Z"/>
+  <path class="fit" d="M70 414 C180 372 260 360 350 275 C435 195 505 200 585 148"/>
+  <g class="points">
+    <circle cx="86" cy="408" r="9"/><circle cx="128" cy="392" r="8"/>
+    <circle cx="176" cy="417" r="10"/><circle cx="222" cy="353" r="8"/>
+    <circle cx="265" cy="365" r="9"/><circle cx="307" cy="316" r="8"/>
+    <circle cx="355" cy="287" r="10"/><circle cx="399" cy="251" r="8"/>
+    <circle cx="450" cy="225" r="9"/><circle cx="498" cy="207" r="10"/>
+    <circle cx="549" cy="158" r="8"/>
+  </g>
+  <text x="70" y="484">observations</text><text x="445" y="112">ecological claim</text>
+</svg>
+:::
+:::
+
+## Today’s route
+
+::: {.route-grid}
+::: {.route-card}
+<span>01</span>
+<h3>One modelling language</h3>
+From ecological question to observation model
+:::
+::: {.route-card}
+<span>02</span>
+<h3>Evidence that matters</h3>
+Effect size, uncertainty and ecological relevance
+:::
+::: {.route-card}
+<span>03</span>
+<h3>Research others can rerun</h3>
+Data, code, output and decisions in one record
+:::
+::: {.route-card}
+<span>04</span>
+<h3>Science with coding agents</h3>
+Delegate the legwork while retaining responsibility
+:::
+:::
+
+## The course began with ecological questions
+
+::: {.big-statement}
+What process could have produced these observations, and what can the data tell us about that process?
+:::
+
+Across twenty classes, the statistical machinery changed. The scientific workflow did not.
+
+::: {.flow-row}
+<div><b>Question</b><small>What do we want to learn?</small></div>
+<div><b>Design</b><small>How were observations obtained?</small></div>
+<div><b>Model</b><small>Which claims link process and data?</small></div>
+<div><b>Check</b><small>Where does the model fail?</small></div>
+<div><b>Use</b><small>What follows ecologically?</small></div>
+:::
+
+## One language connected the course
+
+::: {.model-equation}
+$$g\{E(Y_i)\}=\beta_0+\beta_1x_{i1}+\cdots+f(x_i)+b_{j[i]}$$
+:::
+
+| Choice | Notation in the formula | Ecological meaning | Examples from the course |
+|---|---|---|---|
+| Response distribution and link | $Y_i$ and $g(\cdot)$ | Which values can occur, how do they vary, and on which scale is the mean modelled? | Gaussian, binomial, Poisson, Gamma, Tweedie |
+| Systematic component | $\beta_0+\beta_1x_{i1}+\cdots+f(x_i)$ | How does the expected response change with measured covariates? | linear terms, interactions, smooths |
+| Dependence | $b_{j[i]}$ | Which observations share information through group $j$? | random effects, space, time |
+| Observation process | Additional model component, not shown above | What was available to be detected, and how was it observed? | occupancy, distance sampling, capture-recapture |
+
+## Model choice begins before software
+
+::: {.choice-grid}
+::: {.choice-card}
+<h3>What was measured?</h3>
+Continuous value, count, occurrence, proportion, location or event time
+:::
+::: {.choice-card}
+<h3>How was it sampled?</h3>
+Repeated visits, nested plots, transects, spatial locations or a time sequence
+:::
+::: {.choice-card}
+<h3>What is the target?</h3>
+Description, explanation, prediction, abundance or a management decision
+:::
+::: {.choice-card}
+<h3>What can the design identify?</h3>
+An association, a process component, detection, or a defensible causal effect
+:::
+:::
+
+::: {.callout-important}
+A sophisticated model cannot recover information that the sampling design never supplied.
+:::
+
+## The model is a claim about how data arose
+
+Every fitted model combines ecological and statistical commitments:
+
+::: {.columns}
+::: {.column width="48%"}
+<h3>Ecological commitments</h3>
+
+- the response represents the process of interest;
+- measured covariates capture relevant variation;
+- spatial and temporal scales match the question;
+- the sampled population supports the intended inference.
+:::
+::: {.column width="48%"}
+<h3>Statistical commitments</h3>
+
+- the response distribution is plausible;
+- the mean structure is adequate;
+- dependence is represented;
+- residual patterns are compatible with the model;
+- extrapolation is limited and, if needed, explicitly discussed.
+:::
+:::
+
+## Complexity should answer a real need
+
+::: {.toolbox-intro}
+Linear regression is arguably the simplest and most widely used model of all, even when disguised as a *t*-test or an ANOVA ;). It is often a very useful representation, but no ecological process is truly linear, and some ecological questions require more than its simplicity allows. We therefore need other tools in our toolbox.
+:::
+
+| Feature in the data or design | Model extension |
+|---|---|
+| Non-Gaussian response | GLM |
+| Nonlinear relationship | GAM |
+| Grouped or repeated observations | mixed model |
+| Nonlinearity plus dependence | GAMM |
+| Excess zeros | zero-inflated/mixture or hurdle models |
+| Some values are not possible or observable | truncated models |
+| Censored time-to-event data | survival models |
+| Interest in conditional quantiles rather than only the mean | quantile regression |
+| Covariate effects on the mean, spread or shape of the response distribution | distributional regression, for example GAMLSS |
+| Imperfect detection | occupancy or detection model |
+| Spatial or temporal dependence | spatial or time-series structure |
+| Many correlated predictors | penalized regression |
+
+::: {.callout-note}
+The model class follows the ecological question, the support of the response and the sampling structure.
+:::
+
+## Evidence that matters {.section-divider}
+
+## A p-value answers a narrow question
+
+Under a specified model and a specified null hypothesis, a p-value measures how incompatible the observed result is with that null model.
+
+It does **not** tell us:
+
+::: {.columns}
+::: {.column width="48%"}
+- the probability that the null hypothesis is true;
+- the probability that the result occurred “by chance”;
+- whether an effect matters ecologically.
+:::
+::: {.column width="48%"}
+- whether the model assumptions are adequate;
+- whether the sampling design supports causal language;
+- whether the result will predict new observations well.
+:::
+:::
+
+## Statistical and ecological importance can disagree
+
+::: {.relevance-grid}
+<div class="axis-y">Ecological effect</div>
+<div class="quadrant weak"><b>Large but uncertain</b><small>Improve precision or collect more information</small></div>
+<div class="quadrant strong"><b>Large and precise</b><small>Potentially actionable evidence</small></div>
+<div class="quadrant empty"><b>Small and uncertain</b><small>Little has been learned</small></div>
+<div class="quadrant warning"><b>Small but precise</b><small>Statistically clear, possibly trivial</small></div>
+<div class="axis-x">Precision of the estimate</div>
+:::
+
+The ecological scale and a meaningful effect threshold must come from the science.
+
+## Sample size changes significance, not biology
+
+![Two linear models fitted to genuinely simulated data on a common response scale. The left panel has a larger estimated effect and much greater residual variation. The right panel has a small estimated effect and low residual variation.](significance_vs_relevance.svg){.significance-plot}
+
+::: {.small-note}
+Simulated data, seed 2101. The annotations are calculated from the fitted models. High precision can make a tiny effect statistically clear without making it ecologically important.
+:::
+
+## Report estimates on an ecological scale
+
+“Restoration was significant” hides the result students and decision makers need.
+
+::: {.comparison}
+::: {.comparison-bad}
+<h3>Incomplete</h3>
+
+Restoration had a significant effect on occurrence ($p<0.05$).
+:::
+::: {.comparison-good}
+<h3>Informative</h3>
+
+At comparable water depths, restored wetlands had an estimated occurrence probability 0.18 higher than unrestored wetlands, with a 95% interval from 0.07 to 0.28.
+:::
+:::
+
+Always show the data, the fitted relationship, uncertainty and the scale of prediction.
+
+## Familiar tests were models all along
+
+| Traditional label | Regression formulation | Quantity to interpret |
+|---|---|---|
+| two-sample *t* test | `response ~ group` | difference between group means |
+| ANOVA | `response ~ group` | contrasts among group means |
+| ANCOVA | `response ~ group + covariate` | adjusted differences and slopes |
+| correlation | `response ~ covariate` | strength and direction of association |
+
+::: {.big-statement .compact}
+Regression moves attention from “Is there any effect?” to “How large is the relationship, how uncertain is it, and under which conditions?”
+:::
+
+## Compare ecological explanations
+
+Candidate models should encode plausible scientific ideas.
+
+::: {.hypothesis-row}
+<div><b>H₁</b><small>resource availability</small><code>abundance ~ food</code></div>
+<div><b>H₂</b><small>habitat structure</small><code>abundance ~ canopy</code></div>
+<div><b>H₃</b><small>context dependence</small><code>abundance ~ food * habitat</code></div>
+:::
+
+Then ask:
+
+- Which comparison matches the scientific target?
+- Are the models supported by the design and data?
+- Do estimates and predictions change across reasonable specifications?
+- Does the selected model work for its intended use?
+
+## Diagnostics are scientific criticism
+
+::: {.diagnostic-grid}
+<div><b>Pattern in residuals</b><small>Mean structure may be incomplete</small></div>
+<div><b>Changing spread</b><small>Variance model may be wrong</small></div>
+<div><b>Residual dependence</b><small>Design structure remains unmodelled</small></div>
+<div><b>Influential observations</b><small>Inference depends on a few data points</small></div>
+<div><b>Failed predictions</b><small>The model does not transfer to its target</small></div>
+<div><b>Implausible fitted values</b><small>Statistical fit conflicts with ecology</small></div>
+:::
+
+::: {.callout-important}
+A model that fails a relevant check needs revision, qualification or rejection, even when its coefficients have small p-values.
+:::
+
+## Validation must resemble the intended use
+
+| Intended use | Useful validation strategy |
+|---|---|
+| interpolate within sampled conditions | random holdout or cross-validation |
+| predict a new site | leave-one-site-out validation |
+| predict a future season | forward or blocked temporal validation |
+| transfer to another region | spatial blocking or external validation |
+| support a decision | assess errors using their ecological costs |
+
+Randomly splitting dependent data can make prediction look easier than it is.
+
+## Research others can rerun {.section-divider}
+
+## A dynamic report is an executable argument
+
+::: {.report-stack}
+<div><b>Question and context</b><small>Why the analysis exists</small></div>
+<div><b>Data and provenance</b><small>What was observed and where it came from</small></div>
+<div><b>Code and model choices</b><small>How results were produced</small></div>
+<div><b>Output and diagnostics</b><small>What the computation actually returned</small></div>
+<div><b>Interpretation and limits</b><small>What we can responsibly conclude</small></div>
+:::
+
+Quarto keeps these parts synchronized in HTML, PDF or Word output.
+
+## Reproducibility changes how we think
+
+An executable report makes hidden decisions visible:
+
+::: {.columns}
+::: {.column width="48%"}
+- inclusion and exclusion rules;
+- transformations and units;
+- reference levels;
+- candidate models;
+- diagnostic decisions.
+:::
+::: {.column width="48%"}
+- software and package versions;
+- random seeds;
+- provenance and licences;
+- failed approaches;
+- limits on reuse and inference.
+:::
+:::
+
+::: {.callout-tip .reproducibility-reminder}
+Make reproducibility a goal from the start. It should be part of the reasoning behind each step. It should not be a formatting task completed after the analysis, which is time-consuming and ineffective, but something that you always keep in the back of your mind. Your future you will thank you (and me!).
+:::
+
+## The course workflow is a research workflow
+
+::: {.workflow-grid}
+<div><span>1</span><b>Find FAIR data<sup>*</sup></b><small>Preserve the source, licence and metadata</small></div>
+<div><span>2</span><b>State the ecological question</b><small>Name the response, predictors and target population</small></div>
+<div><span>3</span><b>Explore before fitting</b><small>Find errors, scale problems and design structure</small></div>
+<div><span>4</span><b>Fit defensible models</b><small>Connect assumptions to data collection</small></div>
+<div><span>5</span><b>Check and validate</b><small>Challenge the model using its intended task</small></div>
+<div><span>6</span><b>Share a dynamic report</b><small>Let colleagues rerun, inspect and extend the work</small></div>
+:::
+
+::: {.callout-tip .data-design-tip}
+**\* Why did we begin with FAIR data?** This was the approach used during the course, when we had to use data collected by others without controlling their quality. In your own work, you may collect your data or use data shared by someone else. In either case, the process begins well before model implementation. First define the ecological question, then design the survey and collect data capable of answering it. Survey design and field methods are paramount; modelling is somewhat secondary. If the data are adequate, the modelling can work. If the data have fatal flaws, no model can salvage them.
+:::
+
+## Reproducible does not mean correct
+
+::: {.comparison}
+::: {.comparison-good}
+<h3>What reproducibility gives us</h3>
+
+- a transparent record;
+- results that can be regenerated;
+- errors that others can locate;
+- work that can be extended.
+:::
+::: {.comparison-bad}
+<h3>What it cannot guarantee</h3>
+
+- a good ecological question;
+- representative data;
+- suitable assumptions;
+- a valid interpretation.
+:::
+:::
+
+Reproducibility makes criticism possible. Scientific judgement determines what the criticism means.
+
+## Science with coding agents {.section-divider}
+
+## Coding agents change the cost of analysis
+
+Agents can rapidly:
+
+::: {.agent-grid}
+<div><b>Draft</b><small>data import, cleaning and plotting code</small></div>
+<div><b>Translate</b><small>an analysis among R packages and report formats</small></div>
+<div><b>Automate</b><small>repetitive fits, checks and documentation</small></div>
+<div><b>Explain</b><small>syntax, output and unfamiliar terminology</small></div>
+<div><b>Refactor</b><small>fragile scripts into reusable functions</small></div>
+<div><b>Audit</b><small>files, missing values and internal consistency</small></div>
+:::
+
+This frees time for ecological reasoning only if the generated work is checked.
+
+## Fluent code can carry silent errors
+
+An agent may produce code that runs while it:
+
+- invents variables, functions, citations or data provenance;
+- uses the wrong response distribution or link;
+- treats repeated observations as independent;
+- interprets coefficients on the wrong scale;
+- leaks information between training and test data;
+- extrapolates beyond sampled conditions;
+- converts association into causal language;
+- reports confident prose unsupported by the output.
+
+::: {.callout-warning}
+Successful execution proves that the computer accepted the instructions. It does not establish that the analysis answers the ecological question.
+:::
+
+## The human retains the scientific bottlenecks
+
+::: {.human-grid}
+<div class="human"><b>Ecologist</b><small>defines the question, understands design, sets ecological scales, challenges assumptions, interprets uncertainty, accepts responsibility</small></div>
+<div class="agent"><b>Coding agent</b><small>searches, drafts, translates, repeats, documents, tests and revises under instruction</small></div>
+:::
+
+The valuable skill is directing computation while knowing when its output is untrustworthy.
+
+## Treat agent output as an unreviewed contribution
+
+::: {.verification-list}
+<div><span>1</span><p><b>Trace every input.</b> Confirm files, variables, units, missing values and provenance.</p></div>
+<div><span>2</span><p><b>Read the model literally.</b> Identify response, distribution, link, terms and dependence.</p></div>
+<div><span>3</span><p><b>Run the code from a clean session.</b> Keep the first error and the complete warnings.</p></div>
+<div><span>4</span><p><b>Check against simpler calculations.</b> Inspect raw summaries, plots and limiting cases.</p></div>
+<div><span>5</span><p><b>Challenge the result.</b> Use diagnostics, sensitivity analysis and appropriate validation.</p></div>
+<div><span>6</span><p><b>Own the interpretation.</b> Rewrite conclusions from the verified output and ecological context.</p></div>
+:::
+
+## Students need statistical agility
+
+The durable abilities from this course are:
+
+::: {.skills-wheel}
+<div><b>Formulate</b><small>turn an ecological problem into estimable quantities</small></div>
+<div><b>Recognise</b><small>match data structure to a family of models</small></div>
+<div><b>Inspect</b><small>see what code, data and output actually contain</small></div>
+<div><b>Evaluate</b><small>test assumptions, predictions and alternative explanations</small></div>
+<div><b>Communicate</b><small>express effect size, uncertainty and limitations clearly</small></div>
+<div><b>Reproduce</b><small>leave an executable record that others can audit</small></div>
+:::
+
+## Prompting is a small part of the job
+
+::: {.big-statement}
+The central skill is evaluating whether a proposed analysis is scientifically defensible.
+:::
+
+A useful instruction to an agent contains:
+
+- the ecological question and intended use;
+- the sampling design and unit of observation;
+- the response support, units and relevant scales;
+- the assumptions that need explicit checking;
+- the required outputs, diagnostics and reproducibility standard.
+
+Without that knowledge, a longer prompt produces a more elaborate guess.
+
+## A modelling manifesto for ecological work
+
+::: {.manifesto}
+<div><span>01</span><p>Begin with the ecological question and sampling design.</p></div>
+<div><span>02</span><p>Treat every model as a collection of assumptions.<sup>*</sup></p></div>
+<div><span>03</span><p>Report effect sizes, uncertainty and predictions on meaningful scales.</p></div>
+<div><span>04</span><p>Use diagnostics and validation to search for failure.</p></div>
+<div><span>05</span><p>Keep data, code, output and interpretation together.</p></div>
+<div><span>06</span><p>Use agents for leverage and retain scientific accountability.</p></div>
+:::
+
+::: {.callout-note .assumptions-note}
+**\* About point 02**
+
+Every model is an approximation of reality, not reality itself. All models are wrong, but some are useful. Hopefully yours is. But every model comes with a set of assumptions - in fact, one could say a model IS a set of assumptions. Some assumptions are explicit, some implicit. Some are plausible, some are tenuous, unlikely to hold, but necessary for the model to be used. Some are testable, some are not. You should as much as possible discuss the plausibility of the assumptions and, if their violation is likely, discuss the implications of these violations in the reported ecological inferences.
+:::
+
+## Your final challenge
+
+Choose one analysis from this course, including your Aula 20 group report, and audit it as if it had been produced by a coding agent.
+
+::: {.challenge-grid}
+<div><b>Question</b><small>Can a reader identify the ecological target?</small></div>
+<div><b>Design</b><small>Are sampling units and dependence explicit?</small></div>
+<div><b>Model</b><small>Can every term and assumption be justified?</small></div>
+<div><b>Evidence</b><small>Are magnitude and uncertainty visible?</small></div>
+<div><b>Validation</b><small>Does the check match the intended use?</small></div>
+<div><b>Record</b><small>Can a colleague reproduce the complete result?</small></div>
+:::
+
+Revise the report until the answer to all six questions is **yes**.
+
+## One question to carry forward
+
+::: {.final-question}
+If the code is easy to generate, what makes an ecological analysis worth trusting?
+:::
+
+<p class="closing">Your answer should be visible in the question, the design, the model checks, the uncertainty and the reproducible record.</p>
+
+::: {.closing-links}
+[Course hub](https://tiagoamarques.github.io/EcologicalModellingHub/){target="_blank" rel="noopener noreferrer"} · [FAIR ecological datasets](https://tiagoamarques.github.io/FAIREcologicalDatasetsForRegressionModels/){target="_blank" rel="noopener noreferrer"} · [Contribute an analysis](https://tiagoamarques.github.io/FAIREcologicalDatasetsForRegressionModels/contribute-analysis.html){target="_blank" rel="noopener noreferrer"}
+:::
+

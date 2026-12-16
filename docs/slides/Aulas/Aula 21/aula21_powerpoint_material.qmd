@@ -1,0 +1,249 @@
+---
+pagetitle: "Aula 21 PowerPoint material"
+format:
+  revealjs:
+    theme: default
+    css: aula21-powerpoint.css
+    slide-number: c/t
+    progress: true
+    embed-resources: false
+    transition: fade
+    width: 1600
+    height: 900
+    margin: 0
+    center: false
+editor: source
+---
+
+## Slide 1 {.pptx-slide}
+
+![Original PowerPoint slide 1](pptx_slide_renders/Slide1.PNG){.pptx-slide-image}
+
+## Slide 2 {.pptx-slide}
+
+![Original PowerPoint slide 2](pptx_slide_renders/Slide2.PNG){.pptx-slide-image}
+
+## Slide 3 {.pptx-slide}
+
+![Original PowerPoint slide 3](pptx_slide_renders/Slide3.PNG){.pptx-slide-image}
+
+## Slide 4 {.pptx-slide}
+
+![Original PowerPoint slide 4](pptx_slide_renders/Slide4.PNG){.pptx-slide-image}
+
+## Slide 5 {.pptx-slide}
+
+![Original PowerPoint slide 5](pptx_slide_renders/Slide5.PNG){.pptx-slide-image}
+
+## Slide 6 {.pptx-slide}
+
+![Original PowerPoint slide 6](pptx_slide_renders/Slide6.PNG){.pptx-slide-image}
+
+## Slide 7 {.pptx-slide}
+
+![Original PowerPoint slide 7](pptx_slide_renders/Slide7.PNG){.pptx-slide-image}
+
+## Slide 8 {.pptx-slide}
+
+![Original PowerPoint slide 8](pptx_slide_renders/Slide8.PNG){.pptx-slide-image}
+
+## Slide 9 {.pptx-slide}
+
+![Original PowerPoint slide 9](pptx_slide_renders/Slide9.PNG){.pptx-slide-image}
+
+## Slide 10 {.pptx-slide}
+
+![Original PowerPoint slide 10](pptx_slide_renders/Slide10.PNG){.pptx-slide-image}
+
+## Slide 11 {.pptx-slide}
+
+![Original PowerPoint slide 11](pptx_slide_renders/Slide11.PNG){.pptx-slide-image}
+
+## Slide 12 {.pptx-slide}
+
+![Original PowerPoint slide 12](pptx_slide_renders/Slide12.PNG){.pptx-slide-image}
+
+## Slide 13 {.pptx-slide}
+
+![Original PowerPoint slide 13](pptx_slide_renders/Slide13.PNG){.pptx-slide-image}
+
+## Slide 14 {.pptx-slide}
+
+![Original PowerPoint slide 14](pptx_slide_renders/Slide14.PNG){.pptx-slide-image}
+
+## Slide 15 {.pptx-slide}
+
+![Original PowerPoint slide 15](pptx_slide_renders/Slide15.PNG){.pptx-slide-image}
+
+## Slide 16 {.pptx-slide}
+
+![Original PowerPoint slide 16](pptx_slide_renders/Slide16.PNG){.pptx-slide-image}
+
+## Slide 17 {.pptx-slide}
+
+![Original PowerPoint slide 17](pptx_slide_renders/Slide17.PNG){.pptx-slide-image}
+
+## Slide 18 {.pptx-slide}
+
+![Original PowerPoint slide 18](pptx_slide_renders/Slide18.PNG){.pptx-slide-image}
+
+## Slide 19 {.pptx-slide}
+
+![Original PowerPoint slide 19](pptx_slide_renders/Slide19.PNG){.pptx-slide-image}
+
+## Slide 20 {.pptx-slide}
+
+![Original PowerPoint slide 20](pptx_slide_renders/Slide20.PNG){.pptx-slide-image}
+
+## Slide 21 {.pptx-slide}
+
+![Original PowerPoint slide 21](pptx_slide_renders/Slide21.PNG){.pptx-slide-image}
+
+## Slide 22 {.pptx-slide}
+
+![Original PowerPoint slide 22](pptx_slide_renders/Slide22.PNG){.pptx-slide-image}
+
+## Slide 23 {.pptx-slide}
+
+![Original PowerPoint slide 23](pptx_slide_renders/Slide23.PNG){.pptx-slide-image}
+
+## Slide 24 {.pptx-slide}
+
+![Original PowerPoint slide 24](pptx_slide_renders/Slide24.PNG){.pptx-slide-image}
+
+## Slide 25 {.pptx-slide}
+
+![Original PowerPoint slide 25](pptx_slide_renders/Slide25.PNG){.pptx-slide-image}
+
+## Slide 26 {.pptx-slide}
+
+![Original PowerPoint slide 26](pptx_slide_renders/Slide26.PNG){.pptx-slide-image}
+
+## Slide 27 {.pptx-slide}
+
+![Original PowerPoint slide 27](pptx_slide_renders/Slide27.PNG){.pptx-slide-image}
+
+## Slide 28 {.pptx-slide}
+
+![Original PowerPoint slide 28](pptx_slide_renders/Slide28.PNG){.pptx-slide-image}
+
+## Slide 29 {.pptx-slide}
+
+![Original PowerPoint slide 29](pptx_slide_renders/Slide29.PNG){.pptx-slide-image}
+
+## Slide 30 {.pptx-slide}
+
+![Original PowerPoint slide 30](pptx_slide_renders/Slide30.PNG){.pptx-slide-image}
+
+## Slide 31 {.pptx-slide}
+
+![Original PowerPoint slide 31](pptx_slide_renders/Slide31.PNG){.pptx-slide-image}
+
+## Slide 32 {.pptx-slide}
+
+![Original PowerPoint slide 32](pptx_slide_renders/Slide32.PNG){.pptx-slide-image}
+
+## Slide 33 {.pptx-slide}
+
+![Original PowerPoint slide 33](pptx_slide_renders/Slide33.PNG){.pptx-slide-image}
+
+## Slide 34 {.pptx-slide}
+
+![Original PowerPoint slide 34](pptx_slide_renders/Slide34.PNG){.pptx-slide-image}
+
+## Slide 35 {.pptx-slide}
+
+![Original PowerPoint slide 35](pptx_slide_renders/Slide35.PNG){.pptx-slide-image}
+
+## Slide 36 {.pptx-slide}
+
+![Original PowerPoint slide 36](pptx_slide_renders/Slide36.PNG){.pptx-slide-image}
+
+## Slide 37 {.pptx-slide}
+
+![Original PowerPoint slide 37](pptx_slide_renders/Slide37.PNG){.pptx-slide-image}
+
+## Slide 38 {.pptx-slide}
+
+![Original PowerPoint slide 38](pptx_slide_renders/Slide38.PNG){.pptx-slide-image}
+
+## Slide 39 {.pptx-slide}
+
+![Original PowerPoint slide 39](pptx_slide_renders/Slide39.PNG){.pptx-slide-image}
+
+## Slide 40 {.pptx-slide}
+
+![Original PowerPoint slide 40](pptx_slide_renders/Slide40.PNG){.pptx-slide-image}
+
+## Slide 41 {.pptx-slide}
+
+![Original PowerPoint slide 41](pptx_slide_renders/Slide41.PNG){.pptx-slide-image}
+
+## Slide 42 {.pptx-slide}
+
+![Original PowerPoint slide 42](pptx_slide_renders/Slide42.PNG){.pptx-slide-image}
+
+## Slide 43 {.pptx-slide}
+
+![Original PowerPoint slide 43](pptx_slide_renders/Slide43.PNG){.pptx-slide-image}
+
+## Slide 44 {.pptx-slide}
+
+![Original PowerPoint slide 44](pptx_slide_renders/Slide44.PNG){.pptx-slide-image}
+
+## Slide 45 {.pptx-slide}
+
+![Original PowerPoint slide 45](pptx_slide_renders/Slide45.PNG){.pptx-slide-image}
+
+## Slide 46 {.pptx-slide}
+
+![Original PowerPoint slide 46](pptx_slide_renders/Slide46.PNG){.pptx-slide-image}
+
+## Slide 47 {.pptx-slide}
+
+![Original PowerPoint slide 47](pptx_slide_renders/Slide47.PNG){.pptx-slide-image}
+
+## Slide 48 {.pptx-slide}
+
+![Original PowerPoint slide 48](pptx_slide_renders/Slide48.PNG){.pptx-slide-image}
+
+## Slide 49 {.pptx-slide}
+
+![Original PowerPoint slide 49](pptx_slide_renders/Slide49.PNG){.pptx-slide-image}
+
+## Slide 50 {.pptx-slide}
+
+![Original PowerPoint slide 50](pptx_slide_renders/Slide50.PNG){.pptx-slide-image}
+
+## Slide 51 {.pptx-slide}
+
+![Original PowerPoint slide 51](pptx_slide_renders/Slide51.PNG){.pptx-slide-image}
+
+## Slide 52 {.pptx-slide}
+
+![Original PowerPoint slide 52](pptx_slide_renders/Slide52.PNG){.pptx-slide-image}
+
+## Slide 53 {.pptx-slide}
+
+![Original PowerPoint slide 53](pptx_slide_renders/Slide53.PNG){.pptx-slide-image}
+
+## Slide 54 {.pptx-slide}
+
+![Original PowerPoint slide 54](pptx_slide_renders/Slide54.PNG){.pptx-slide-image}
+
+## Slide 55 {.pptx-slide}
+
+![Original PowerPoint slide 55](pptx_slide_renders/Slide55.PNG){.pptx-slide-image}
+
+## Slide 56 {.pptx-slide}
+
+![Original PowerPoint slide 56](pptx_slide_renders/Slide56.PNG){.pptx-slide-image}
+
+## Slide 57 {.pptx-slide}
+
+![Original PowerPoint slide 57](pptx_slide_renders/Slide57.PNG){.pptx-slide-image}
+
+## Slide 58 {.pptx-slide}
+
+![Original PowerPoint slide 58](pptx_slide_renders/Slide58.PNG){.pptx-slide-image}
+
