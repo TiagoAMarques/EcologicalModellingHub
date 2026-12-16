@@ -121,6 +121,10 @@ footer a { color: white; }
 .course-hero { grid-template-columns: minmax(0, 1.05fr) minmax(430px, .95fr); min-height: 82vh; background: radial-gradient(circle at 82% 18%, rgba(174,203,99,.28), transparent 28%), linear-gradient(135deg,#f9fbf7,#edf5ed); }
 .course-hero h1 { max-width: 12ch; font-size: clamp(3rem,5.7vw,6.1rem); }
 .hero-note { margin-top: 1.5rem; color: var(--muted); font-size: .9rem; }
+.hero-work-in-progress { max-width: 76ch; margin-top: 1rem; padding-top: 1rem; color: #53675f; border-top: 1px solid rgba(12,68,56,.18); font-size: clamp(.72rem, .85vw, .82rem); line-height: 1.48; }
+.hero-work-in-progress p { margin: 0 0 .72rem; }
+.hero-work-in-progress a { color: var(--forest); font-weight: 800; text-underline-offset: .15em; }
+.hero-work-signature { color: var(--ink); font-weight: 800; }
 .model-map { padding: 1.4rem; color: white; background: #0c302b; border-radius: 28px; box-shadow: var(--shadow); overflow: hidden; }
 .map-heading { display: flex; justify-content: space-between; gap: 1rem; align-items: baseline; padding: .2rem .25rem 1rem; border-bottom: 1px solid rgba(255,255,255,.14); }
 .map-heading span { color: var(--moss); font-size: .72rem; font-weight: 900; letter-spacing: .12em; }
