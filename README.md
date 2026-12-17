@@ -26,6 +26,7 @@ Aulas 1–14 are represented on the lecture index as a planned second-stage migr
 - [FAIR ecological datasets](https://tiagoamarques.github.io/FAIREcologicalDatasetsForRegressionModels/)
 - [Ana Pedroso’s course notes](https://tiagoamarques.github.io/EcologicalModelling/)
 - [Vincent Saflunds’ ecological model cards](https://github.com/vincentsaflunds/eco-model-cards)
+- [Pedro Freitas’s Ecological Modelling Assistant](https://tiagoamarques.github.io/EcologicalModellingAssistant/)
 - [GAM basis-functions app](https://github.com/TiagoAMarques/GAMbasisfunctions)
 - [Simple-regression app](https://github.com/TiagoAMarques/IllustratingSimpleRegression)
 - [NHST app](https://github.com/TiagoAMarques/illustratingNHST)
