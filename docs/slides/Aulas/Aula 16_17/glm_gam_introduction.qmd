@@ -1824,6 +1824,33 @@ whale_fit <- nnet::multinom(
 The simulated file contains one row per encounter and is available as
 [`sperm_whale_mixed_groups.csv`](sperm_whale_mixed_groups.csv).
 
+## Fit the mixed-species occurrence model
+
+```{r}
+#| eval: false
+# Read the encounter-level data and preserve winter as the reference season.
+whale_dat <- read.csv("sperm_whale_mixed_groups.csv")
+whale_dat$season <- factor(
+  whale_dat$season,
+  levels = c("winter", "spring", "summer", "autumn")
+)
+whale_dat$mixed_group <- factor(
+  whale_dat$mixed_group,
+  levels = c("isolation", "mixed species")
+)
+
+# Model the probability that an encounter involves a mixed-species group.
+mixed_fit <- glm(
+  mixed_group ~ season + distance_z + depth_z + temperature_z,
+  family = binomial(link = "logit"),
+  data = whale_dat
+)
+```
+
+The binary response compares **mixed species** with **isolation**. Seasonal
+coefficients are contrasts with winter, while each standardized environmental
+coefficient represents a one-standard-deviation change in that covariate.
+
 ## Mixed-species occurrence: logistic model output
 
 ```{r}
