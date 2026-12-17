@@ -62,7 +62,7 @@ loocv_rmse <- function(formula, data) {
 }
 ```
 
-# Before the modelling
+## Before the modelling {.section-divider}
 
 ## Learning goals
 
@@ -136,7 +136,7 @@ In other words, what we can explain and what remains unexplained.
 **Discuss:** Which important drivers of bird abundance are absent from these data?
 :::
 
-# Before selecting a model
+## Before selecting a model {.section-divider}
 
 ## A possible sensible workflow
 
@@ -270,7 +270,7 @@ Each model represents an ecological hypothesis:
 5. additive effects, or 
 6. different effect of area depending on grazing level.
 
-# Selection using hypothesis tests
+## Selection using hypothesis tests {.section-divider}
 
 ## Coefficient p-values
 
@@ -348,7 +348,7 @@ Here we do not reject the null hypothesis (both models are equivalent) for the u
 
 Use planned tests for planned scientific questions. Report estimates and intervals alongside them.
 
-# Information-theoretic selection
+## Information-theoretic selection {.section-divider}
 
 ## AIC balances fit and complexity {.smaller}
 
@@ -455,7 +455,7 @@ weights** suit estimates of the same quantity with comparable uncertainty, but
 are not automatically valid for predictions from structurally different models.
 :::
 
-# Stepwise selection
+## Stepwise selection {.section-divider}
 
 ## Automated search using AIC
 
@@ -558,7 +558,7 @@ stepwise AIC retained each term.
 
 Always report the starting model, search direction, criterion, and the fact that selection occurred.
 
-# Prediction and validation
+## Prediction and validation {.section-divider}
 
 ## Linear-model assumptions
 
@@ -966,7 +966,7 @@ especially when extrapolating across combinations of patch area and grazing.
 They motivate later consideration of models designed for non-negative responses.
 :::
 
-# Bringing selection and validation together
+## Bringing selection and validation together {.section-divider}
 
 ## Evidence can disagree
 

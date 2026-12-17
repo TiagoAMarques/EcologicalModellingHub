@@ -90,7 +90,7 @@ While today we change the model's mean and error structure, model selection and 
 :::
 
 
-# Why extend the linear model?
+## Why extend the linear model? {.section-divider}
 
 
 ## The linear-model warning
@@ -149,7 +149,7 @@ The familiar linear model uses:
 
 GLMs extend this structure. The linear model is simply a special case of a GLM.
 
-# Generalized linear models
+## Generalized linear models {.section-divider}
 
 ## Response scale and model structure
 
@@ -574,7 +574,7 @@ Consider these possible responses, obtained from sampling birds. Site temperatur
 In pairs: For each response variable, propose a distribution and link. What additional information would you need before deciding?
 :::
 
-# Generalized additive models
+## Generalized additive models {.section-divider}
 
 ## Why relax the straight line?
 
@@ -917,7 +917,7 @@ claim is defensible:
 
 What evidence would strengthen the claim you selected?
 
-# Choosing and reporting a model
+## Choosing and reporting a model {.section-divider}
 
 ## Linear model, GLM or GAM?
 
@@ -1028,7 +1028,7 @@ five trials and 60 out of 100 have the same proportion but different precision.
 Always state the comparison, predictor units and conditioning variables. Convert
 predictions to the response scale for ecological communication.
 
-# Final modelling challenge
+## Final modelling challenge {.section-divider}
 
 ## Horseshoe crabs and satellite males
 
@@ -1126,7 +1126,7 @@ something to test and justify, not a required result.
 `mgcv::gam(..., family = poisson, method = "REML")`. If the Poisson variance
 assumption fails, investigate why before choosing an alternative.
 
-# Final mission 2: occurrence
+## Final mission 2: occurrence {.section-divider}
 
 ## A peatland in miniature
 
@@ -1320,7 +1320,7 @@ smooths require enough data across combinations of both predictors.
 
 [Return to the Gamma GAM slide](#a-gamma-gam-for-abundance).
 
-# Extra examples: learning from known truth {#extra-simulation}
+## Extra examples: learning from known truth {#extra-simulation .section-divider}
 
 ## Why simulate ecological data?
 
@@ -1755,119 +1755,243 @@ coverage and prediction error. Change the precision and sample size, then add
 zeros to discover when the standard beta likelihood fails.
 :::
 
+## A sperm-whale MSc case study {.smaller}
+
+> Lets imagine the following scenario. You are a student in a Marine Ecology MSc and your thesis involves exploring what are the behaviors that sperm whales engage when they are in mixed species groups - that is, when they are sharing the same space and time with other species. You supervisor has collected over the years the location, the time, the behavior and whether the species was alone or with another species, as well as environmental covariates you suspect might influence the occurrence of mixed species groups as well as the behaviors they might engage in when they are in mixed groups, vs in isolation. Until now, you were not sure how to look at the data, but now, GLMs come to the rescue. You could use a logistic regression to explain when mixed species groups occur, and what drives them, and then a multinomial regression to explain what makes the animals be in a given behavioral state, and if that is dependent on them being on a mixed species group or not
+
+## Two linked ecological questions
+
+```{r}
+#| echo: false
+set.seed(24122026)
+n_whale <- 800
+whale_dat <- data.frame(
+  encounter_id = sprintf("SW%04d", seq_len(n_whale)),
+  season = factor(sample(c("winter", "spring", "summer", "autumn"),
+                         n_whale, replace = TRUE),
+                  levels = c("winter", "spring", "summer", "autumn")),
+  distance_coast_km = round(rgamma(n_whale, shape = 4, scale = 8), 1),
+  depth_m = round(rlnorm(n_whale, log(900), 0.42)),
+  sea_surface_temp_c = round(rnorm(n_whale, 16, 2.1), 1)
+)
+whale_dat$distance_z <- as.numeric(scale(whale_dat$distance_coast_km))
+whale_dat$depth_z <- as.numeric(scale(whale_dat$depth_m))
+whale_dat$temperature_z <- as.numeric(scale(whale_dat$sea_surface_temp_c))
+
+eta_mixed <- -1.45 + 1.45 * (whale_dat$season == "spring") +
+  0.35 * (whale_dat$season == "summer") -
+  0.20 * (whale_dat$season == "autumn") +
+  0.22 * whale_dat$temperature_z - 0.18 * whale_dat$distance_z
+whale_dat$mixed_group <- factor(
+  rbinom(n_whale, 1, plogis(eta_mixed)),
+  levels = 0:1, labels = c("isolation", "mixed species")
+)
+
+mixed <- whale_dat$mixed_group == "mixed species"
+eta_feed <- -0.50 + 1.05 * mixed + 0.28 * whale_dat$depth_z +
+  0.18 * (whale_dat$season == "spring")
+eta_travel <- 0.50 - 1.05 * mixed + 0.36 * whale_dat$distance_z -
+  0.18 * whale_dat$depth_z
+denom <- 1 + exp(eta_feed) + exp(eta_travel)
+behaviour_prob <- cbind(
+  socialising = 1 / denom,
+  feeding = exp(eta_feed) / denom,
+  travelling = exp(eta_travel) / denom
+)
+whale_dat$behaviour <- factor(
+  apply(behaviour_prob, 1, function(p) sample(colnames(behaviour_prob), 1,
+                                               prob = p)),
+  levels = c("socialising", "feeding", "travelling")
+)
+
+write.csv(whale_dat, "sperm_whale_mixed_groups.csv", row.names = FALSE)
+
+mixed_fit <- glm(
+  mixed_group ~ season + distance_z + depth_z + temperature_z,
+  family = binomial, data = whale_dat
+)
+whale_fit <- nnet::multinom(
+  behaviour ~ mixed_group + season + distance_z + depth_z + temperature_z,
+  data = whale_dat, trace = FALSE
+)
+```
+
+| Question | Response | Model | Ecological interpretation |
+|---|---|---|---|
+| When do mixed-species groups occur? | mixed species versus isolation | binomial GLM | occurrence probability as a function of season and environment |
+| What behaviour occurs during an encounter? | feeding, travelling or socialising | multinomial GLM | probability of each state given group type, season and environment |
+
+The simulated file contains one row per encounter and is available as
+[`sperm_whale_mixed_groups.csv`](sperm_whale_mixed_groups.csv).
+
+## Mixed-species occurrence: logistic model output
+
+```{r}
+#| echo: true
+summary(mixed_fit)$coefficients
+```
+
+```{r}
+#| echo: false
+occ_coef <- coef(mixed_fit)
+occ_table <- data.frame(
+  Contrast = names(occ_coef),
+  log_odds = unname(occ_coef),
+  odds_ratio = exp(unname(occ_coef))
+)
+knitr::kable(occ_table, digits = 2, row.names = FALSE)
+```
+
+Coefficients describe changes in **log odds**, whereas exponentiated
+coefficients describe multiplicative changes in **odds**. Neither is as direct
+as a response-scale probability, so interpretation should not stop here.
+
+## Spring changes the probability of mixed groups
+
+```{r}
+#| echo: false
+occ_new <- data.frame(
+  season = factor(c("winter", "spring", "summer", "autumn"),
+                  levels = levels(whale_dat$season)),
+  distance_z = 0, depth_z = 0, temperature_z = 0
+)
+occ_new$probability <- predict(mixed_fit, occ_new, type = "response")
+knitr::kable(occ_new[c("season", "probability")], digits = 2,
+             col.names = c("Season", "Predicted probability"), row.names = FALSE)
+```
+
+At otherwise average environmental conditions, the fitted probability of a
+mixed-species encounter changes from `r sprintf("%.0f%%", 100 * occ_new$probability[1])`
+in winter to `r sprintf("%.0f%%", 100 * occ_new$probability[2])` in spring: a
+`r sprintf("%.0f", 100 * (occ_new$probability[2] - occ_new$probability[1]))` percentage-point increase.
+The fitted spring odds are `r sprintf("%.1f", exp(coef(mixed_fit)["seasonspring"]))`
+times the winter odds. The probability contrast communicates the ecological
+magnitude more clearly than a statement about statistical significance.
+
 ## Whale behavioural states: multinomial response {#extra-multinomial}
 
 ```{r}
-#| eval: false
+#| echo: true
 whale_fit <- nnet::multinom(
-  behaviour ~ group_type + distance_z + depth_z + temperature_z,
-  data = whale_dat
+  behaviour ~ mixed_group + season + distance_z + depth_z + temperature_z,
+  data = whale_dat, trace = FALSE
 )
+summary(whale_fit)$coefficients
 ```
+
+Socialising is the reference state. Each row therefore compares one behaviour
+with socialising. The two coefficients for group type answer different
+questions: how mixed groups change feeding relative to socialising, and how
+they change travelling relative to socialising.
+
+## Translate multinomial coefficients into relative-risk ratios
 
 ```{r}
 #| echo: false
-set.seed(4104)
-n_whale <- 700
-whale_dat <- data.frame(
-  group_type = factor(sample(c("sperm only", "mixed species"), n_whale, TRUE)),
-  distance_z = rnorm(n_whale),
-  depth_z = rnorm(n_whale),
-  temperature_z = rnorm(n_whale)
+multi_coef <- summary(whale_fit)$coefficients
+mixed_col <- grep("^mixed_group", colnames(multi_coef), value = TRUE)
+multi_group <- data.frame(
+  Comparison = paste(rownames(multi_coef), "versus socialising"),
+  log_relative_risk = multi_coef[, mixed_col],
+  relative_risk_ratio = exp(multi_coef[, mixed_col])
 )
-mixed <- whale_dat$group_type == "mixed species"
-eta_travel <- -0.35 + 0.25 * mixed + 0.55 * whale_dat$distance_z -
-  0.30 * whale_dat$depth_z - 0.20 * whale_dat$temperature_z
-eta_social <- -1.00 + 1.10 * mixed - 0.40 * whale_dat$distance_z +
-  0.35 * whale_dat$depth_z + 0.50 * whale_dat$temperature_z
-denom <- 1 + exp(eta_travel) + exp(eta_social)
-whale_prob <- cbind(foraging = 1 / denom,
-                    travelling = exp(eta_travel) / denom,
-                    socialising = exp(eta_social) / denom)
-whale_dat$behaviour <- factor(
-  apply(whale_prob, 1, function(p) sample(colnames(whale_prob), 1, prob = p)),
-  levels = c("foraging", "travelling", "socialising")
-)
-whale_fit <- nnet::multinom(
-  behaviour ~ group_type + distance_z + depth_z + temperature_z,
-  data = whale_dat, trace = FALSE
-)
+knitr::kable(multi_group, digits = 2, row.names = FALSE)
+```
 
+Holding season and environmental covariates constant, mixed-species groups
+multiply the feeding-to-socialising relative risk by
+`r sprintf("%.1f", multi_group$relative_risk_ratio[multi_group$Comparison == "feeding versus socialising"])`.
+They multiply the travelling-to-socialising relative risk by only
+`r sprintf("%.2f", multi_group$relative_risk_ratio[multi_group$Comparison == "travelling versus socialising"])`.
+These are sizeable changes, but category probabilities remain the clearest way
+to describe what an animal is likely to be doing.
+
+## Behavioural probabilities tell the ecological story
+
+```{r}
+#| echo: false
 whale_at_mean <- data.frame(
-  group_type = factor(c("sperm only", "mixed species"),
-                      levels = levels(whale_dat$group_type)),
+  mixed_group = factor(c("isolation", "mixed species"),
+                       levels = levels(whale_dat$mixed_group)),
+  season = factor("winter", levels = levels(whale_dat$season)),
   distance_z = 0, depth_z = 0, temperature_z = 0
 )
 whale_group_prob <- predict(whale_fit, whale_at_mean, type = "probs")
-knitr::kable(cbind(Group = whale_at_mean$group_type, whale_group_prob),
-             digits = 2, row.names = FALSE)
+prob_table <- cbind(Group = whale_at_mean$mixed_group, whale_group_prob)
+knitr::kable(prob_table, digits = 2, row.names = FALSE)
 ```
-
-The outcome is one of three mutually exclusive, unordered states. Foraging is
-the baseline category; the model estimates separate logits for travelling and
-socialising relative to foraging.
-
-[Return to response scale and model structure](#response-scale-and-model-structure).
-
-## Environmental mediation of behavioural probabilities
 
 ```{r}
 #| echo: false
-#| fig-width: 11
-#| fig-height: 5.3
-#| out-width: "88%"
-whale_grid <- expand.grid(
-  distance_z = seq(-2.5, 2.5, length.out = 180),
-  group_type = levels(whale_dat$group_type),
-  depth_z = 0, temperature_z = 0
-)
-whale_grid <- cbind(whale_grid,
-                    predict(whale_fit, whale_grid, type = "probs"))
-op <- par(mfrow = c(1, 2), mar = c(4, 4, 2, 1))
-for (g in levels(whale_dat$group_type)) {
-  z <- whale_grid$group_type == g
-  matplot(whale_grid$distance_z[z],
-          whale_grid[z, c("foraging", "travelling", "socialising")],
-          type = "l", lwd = 4, lty = 1:3, col = cols[1:3], ylim = c(0, 1),
-          xlab = "Distance to coast (standardized)",
-          ylab = "Predicted probability", main = g)
-}
-par(op)
-legend("bottom", inset = -0.02, xpd = NA, horiz = TRUE,
-       legend = c("Foraging", "Travelling", "Socialising"),
-       col = cols[1:3], lty = 1:3, lwd = 4, bty = "n")
+#| fig-width: 9.5
+#| fig-height: 4.2
+#| out-width: "76%"
+bp <- barplot(t(whale_group_prob), beside = FALSE, col = cols[1:3],
+              ylim = c(0, 1), ylab = "Predicted probability",
+              names.arg = c("Isolation", "Mixed species"))
+legend("topright", legend = colnames(whale_group_prob), fill = cols[1:3],
+       bty = "n")
 ```
 
-Mixed-species groups have a higher socialising probability in the simulation,
-but the size of that difference depends on environmental covariates. Reporting
-category probabilities reveals this mediation more clearly than reporting two
-sets of baseline-category coefficients alone.
+At the reference conditions, feeding rises from
+`r sprintf("%.0f%%", 100 * whale_group_prob[1, "feeding"])` in isolation to
+`r sprintf("%.0f%%", 100 * whale_group_prob[2, "feeding"])` in mixed groups.
+Travelling changes in the opposite direction, from
+`r sprintf("%.0f%%", 100 * whale_group_prob[1, "travelling"])` to
+`r sprintf("%.0f%%", 100 * whale_group_prob[2, "travelling"])`. Socialising
+remains similar (`r sprintf("%.0f%%", 100 * whale_group_prob[1, "socialising"])`
+versus `r sprintf("%.0f%%", 100 * whale_group_prob[2, "socialising"])`).
+
+## How these results could be written
+
+::: {.callout-tip}
+Mixed-species encounters were substantially more likely in spring than in
+winter. With environmental covariates held at their mean values, the fitted
+probability increased from `r sprintf("%.0f%%", 100 * occ_new$probability[1])`
+to `r sprintf("%.0f%%", 100 * occ_new$probability[2])`, a
+`r sprintf("%.0f", 100 * (occ_new$probability[2] - occ_new$probability[1]))`
+percentage-point difference.
+
+Behaviour also differed meaningfully between encounter types. The fitted
+feeding probability was `r sprintf("%.0f", 100 * (whale_group_prob[2, "feeding"] - whale_group_prob[1, "feeding"]))`
+percentage points higher in mixed-species groups, whereas travelling was
+`r sprintf("%.0f", 100 * (whale_group_prob[1, "travelling"] - whale_group_prob[2, "travelling"]))`
+percentage points lower. The fitted probability of socialising changed little.
+Thus, the dominant ecological pattern was a redistribution between feeding and
+travelling rather than a general increase in every active behaviour.
+:::
+
+This wording reports the estimated direction, magnitude and ecological meaning.
+Uncertainty intervals should accompany these estimates in a thesis. A causal
+interpretation would require stronger design assumptions than this observational
+analysis supplies.
 
 ## Multinomial data-generating process
 
 ```{r}
 #| eval: false
-set.seed(4104)
-n <- 700
-d <- data.frame(
-  group = factor(sample(c("sperm only", "mixed species"), n, TRUE)),
-  distance_z = rnorm(n), depth_z = rnorm(n), temperature_z = rnorm(n)
-)
-mixed <- d$group == "mixed species"
-eta_travel <- -0.35 + 0.25 * mixed + 0.55 * d$distance_z -
-  0.30 * d$depth_z - 0.20 * d$temperature_z
-eta_social <- -1.00 + 1.10 * mixed - 0.40 * d$distance_z +
-  0.35 * d$depth_z + 0.50 * d$temperature_z
-denom <- 1 + exp(eta_travel) + exp(eta_social)
-P <- cbind(foraging = 1 / denom, travelling = exp(eta_travel) / denom,
-           socialising = exp(eta_social) / denom)
-d$behaviour <- apply(P, 1, function(p) sample(colnames(P), 1, prob = p))
+# Mixed-species occurrence is generated first.
+eta_mixed <- -1.45 + 1.45 * (season == "spring") +
+  0.35 * (season == "summer") - 0.20 * (season == "autumn") +
+  0.22 * temperature_z - 0.18 * distance_z
+mixed_group <- rbinom(n, 1, plogis(eta_mixed))
+
+# Socialising is the multinomial reference. Group type swaps much of the
+# probability assigned to feeding and travelling while socialising changes little.
+eta_feed <- -0.50 + 1.05 * mixed_group + 0.28 * depth_z +
+  0.18 * (season == "spring")
+eta_travel <- 0.50 - 1.05 * mixed_group + 0.36 * distance_z -
+  0.18 * depth_z
+denom <- 1 + exp(eta_feed) + exp(eta_travel)
+P <- cbind(socialising = 1 / denom,
+           feeding = exp(eta_feed) / denom,
+           travelling = exp(eta_travel) / denom)
 ```
 
 ::: {.callout-note}
-**Repeated-simulation challenge:** repeat the multinomial fit and evaluate
-coefficient bias, probability RMSE and classification calibration. Make one
-behaviour rare and examine convergence and uncertainty.
+**Repeated-simulation challenge:** repeat both fits and evaluate coefficient
+bias, probability error and calibration. Then make one behaviour rare and
+examine convergence and uncertainty.
 :::
 
 ## What the four simulations teach

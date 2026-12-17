@@ -99,7 +99,7 @@ Mixed models extend the models from past classes by representing variation among
 groups explicitly. Model selection and validation still apply.
 :::
 
-# Why random effects?
+## Why random effects? {.section-divider}
 
 ## The independence assumption
 
@@ -209,7 +209,7 @@ Ask what the study aims to estimate: named contrasts, or variation among sampled
 groups representing a broader population.
 :::
 
-# Linear mixed models
+## Linear mixed models {.section-divider}
 
 ## Random-intercept LMM
 
@@ -574,7 +574,7 @@ Repeat the simulation while changing the number of plots, observations per plot
 and random-slope variance. Examine bias, interval coverage and singular fits.
 :::
 
-# Generalized linear mixed models
+## Generalized linear mixed models {.section-divider}
 
 ## GLMM structure
 
@@ -985,7 +985,7 @@ visit and random-slope variation. Examine convergence and recovery of the
 fixed and random effects.
 :::
 
-# Generalized additive mixed models
+## Generalized additive mixed models {.section-divider}
 
 ## GAMM structure
 
@@ -1183,7 +1183,7 @@ Repeat the simulation with stronger pond differences, fewer weeks and a more
 complex seasonal curve. Examine smooth recovery and prediction error.
 :::
 
-# Design and specification
+## Design and specification {.section-divider}
 
 ## Nested and crossed effects
 
@@ -1267,7 +1267,7 @@ Here, `x_group` represents the wetland mean and `x_within` represents each
 observation's deviation from that mean. Without this separation, one coefficient
 may mix two ecologically different relationships.
 
-# Diagnostics and inference
+## Diagnostics and inference {.section-divider}
 
 ## What to diagnose
 
@@ -1426,7 +1426,7 @@ test  <- subset(d, site == held_out_site)
 
 The validation split must match the intended prediction target.
 
-# Synthesis
+## Synthesis {.section-divider}
 
 ## LMM, GLMM and GAMM comparison
 
@@ -1497,7 +1497,7 @@ A strong analysis may retain the simpler random-effects structure. The data
 contain enough within-pond variation in depth to assess a random slope.
 :::
 
-# Extra Slides
+## Extra Slides {.section-divider}
 
 ## Extra slides index
 

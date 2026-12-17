@@ -115,7 +115,7 @@ Select a topic to jump to its section:
 :::
 :::
 
-# One workflow, many data structures
+## One workflow, many data structures {.section-divider}
 
 ## The familiar regression template
 
@@ -178,7 +178,7 @@ feature_mcq <- function(correct) {
 | Nearby daily measurements remain similar after modelling temperature | `r feature_mcq("Temporal dependence")` |
 | The observations are the coordinates of nests | `r feature_mcq("Spatial point pattern")` |
 
-# Excess zeros
+## Excess zeros {.section-divider}
 
 Many ecological datasets present an excess of zeros's, in other words, zeros that the usual models available to us cannot accomodate. Then, we need a special type of models which we address now.
 
@@ -409,7 +409,7 @@ The scientific interpretation determines whether one or two processes make sense
 
 [Optional detail: Tweedie versus two-part models](#tweedie-two-part){.nav-button}
 
-# Truncation and censoring
+## Truncation and censoring {.section-divider}
 
 ## Truncation changes who enters the dataset
 
@@ -530,7 +530,7 @@ Blainville's beaked whale abundance estimation. *Applied Acoustics*, **156**,
 
 Always identify the data inclusion rule. One cannot choose an adequate model without it.
 
-# Quantile and distributional regression
+## Quantile and distributional regression {.section-divider}
 
 ## Mean regression describes only one dimension of variability
 
@@ -757,7 +757,7 @@ A good mean fit does not validate the variance model.
 | Simulate complete predictive distributions | Limited | Natural |
 | Interpret changing variance or skewness parameters | Indirect | Direct |
 
-# Spatial data
+## Spatial data {.section-divider}
 
 ## Three types of spatial data
 
@@ -1026,7 +1026,7 @@ Possible extensions model:
 
 The observation process must remain explicit.
 
-# Time series
+## Time series {.section-divider}
 
 ## Order matters
 
@@ -1256,7 +1256,7 @@ change and any slope change. Account for seasonality and autocorrelation.
 An intervention coefficient estimates a departure from the modelled counterfactual,
 not automatically a causal effect. Concurrent changes remain possible explanations.
 
-# Occupancy models
+## Occupancy models {.section-divider}
 
 ## Occupancy and detection models
 
@@ -1346,7 +1346,7 @@ in the final class; the ecological split between occupancy and detection is the 
 :::
 :::
 
-# Estimating animal density
+## Estimating animal density {.section-divider}
 
 ## Counts are rarely complete censuses
 
@@ -1684,7 +1684,7 @@ information used to estimate detection depends on the design:
 Without such information, ecological occurrence or abundance can be confounded
 with imperfect detection.
 
-# Animal movement models
+## Animal movement models {.section-divider}
 
 **Section reference:** Hooten, Johnson, McClintock and Morales (2021),
 *Animal Movement*. Taylor & Francis Group. ISBN: 978-1-032-09718-3.
@@ -2058,7 +2058,7 @@ Check whether simulations from the fitted model reproduce:
 
 Matching marginal step distributions alone does not validate the path dynamics.
 
-# Penalized regression: why shrink coefficients?
+## Penalized regression: why shrink coefficients? {.section-divider}
 
 Penalized regression fits the response model while discouraging unnecessarily
 large coefficients:
@@ -2146,7 +2146,7 @@ and Friedman, Hastie and Tibshirani (2010).
 :::
 :::
 
-# Machine learning methods
+## Machine learning methods {.section-divider}
 
 Machine learning methods can model complex prediction functions using trees, boosting,
 neural networks or ensembles. They remain statistical models with assumptions about
@@ -2170,7 +2170,7 @@ itself identify ecological mechanisms or causal effects.
 :::
 :::
 
-# Model choice and validation
+## Model choice and validation {.section-divider}
 
 ## Choose from the data-generating process
 
@@ -2237,7 +2237,7 @@ A useful methods description states:
 4. Point patterns and time series require models for their sampling geometry and dependence.
 5. Validate every component that made the model special.
 
-# Applied modelling challenge
+## Applied modelling challenge {.section-divider}
 
 Each of the datasets created for this lecture via simulation are available for
 you to play with. In a group of 2-4 students, ideally 3, choose one (or several of these) and prepare a short analysis:
@@ -2258,7 +2258,7 @@ Extra challenge: search online for a real ecological dataset that includes the s
 [The final slide documents the data-generating code and links to the complete
 commented R script.](#data-generating-code)
 
-# Extra Slides
+## Extra Slides {.section-divider}
 
 ## Extra slides index
 

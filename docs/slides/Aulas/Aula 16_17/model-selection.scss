@@ -27,6 +27,14 @@ $presentation-h3-font-size: 1.05em;
   padding: 1.1em 0.8em;
   border-left: 18px solid #e07a2d;
 }
+.reveal .slides section.section-divider h2 {
+  color: #fbfcfa;
+  background: #17324d;
+  padding: 1.1em 0.8em;
+  border: 0;
+  border-left: 18px solid #e07a2d;
+  margin-top: 2.2em;
+}
 .reveal p, .reveal li, .reveal td, .reveal th { line-height: 1.26; }
 .reveal li { margin-bottom: 0.28em; }
 .reveal table { width: 100%; font-size: 0.72em; border-collapse: collapse; }
