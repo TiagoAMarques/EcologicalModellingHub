@@ -215,6 +215,8 @@ The link transforms the conditional mean, not the observations:
 The inverse link converts η back to the response scale. A multinomial model has
 several linear predictors—normally one for each non-reference category.
 
+[Open the GLM Link-Function Explorer](https://tiagoamarques.github.io/GLMLinkFunctions/){target="_blank" rel="noopener noreferrer"}.
+
 ## Why the bird response is not Poisson
 
 ```{r}
