@@ -1,3 +1,6 @@
+.box-quote { margin: 2rem auto 0; padding: 1.25rem; text-align: center; color: var(--forest-dark); }
+.box-quote blockquote { margin: 0; font-size: clamp(1.35rem, 3vw, 2rem); font-weight: 750; }
+.box-quote p { margin: 0 0 .4rem; }
 :root {
   --ink: #102a2a;
   --muted: #506765;
