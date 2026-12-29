@@ -27,6 +27,7 @@ Aulas 1–14 are represented on the lecture index as a planned second-stage migr
 - [Ana Pedroso’s course notes](https://tiagoamarques.github.io/EcologicalModelling/)
 - [Vincent Saflunds’ ecological model cards](https://github.com/vincentsaflunds/eco-model-cards)
 - [Pedro Freitas’s Ecological Modelling Assistant](https://padf05.github.io/eco-stats-assistant/)
+- [Catarina Silveira’s Ecological Modelling Glossary](https://catarinasilveira.github.io/ecological-modelling-glossary/) ([GitHub repository](https://github.com/catarinasilveira/ecological-modelling-glossary))
 - [GAM basis-functions app](https://github.com/TiagoAMarques/GAMbasisfunctions)
 - [Simple-regression app](https://github.com/TiagoAMarques/IllustratingSimpleRegression)
 - [NHST app](https://github.com/TiagoAMarques/illustratingNHST)
